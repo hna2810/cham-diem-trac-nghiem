@@ -1,0 +1,34 @@
+PHẦN MỀM CHẤM PHIẾU TRẮC NGHIỆM (mẫu THPT 2025 – môn Toán)
+=============================================================
+
+1) ĐÁP ÁN  → thư mục dap_an
+   • Bằng ảnh: tô 1 phiếu đúng đáp án, chụp, bỏ vào dap_an.
+     - Có tô mã đề trên phiếu đáp án thì tự nhận mã đề. Không tô thì đặt tên file là mã đề (vd 009.jpg).
+       Không có cả hai thì dùng làm đáp án chung cho mọi bài.
+     - Sau mỗi lần chấm, mở ket_qua\dap_an_doc_tu_anh.xlsx để kiểm tra phần mềm đọc đáp án đúng chưa.
+   • Nhập tay: sao chép dap_an_mau.xlsx thành dap_an.xlsx, mỗi mã đề 1 sheet (xem sheet Hướng dẫn).
+     Cùng mã đề mà có cả ảnh lẫn Excel thì dùng Excel.
+   • Câu để trống trong đáp án = đề không có câu đó, không chấm.
+
+2) BÀI THI  → bỏ toàn bộ ảnh vào thư mục bai_thi (được phép chia thư mục con theo lớp).
+
+3) CHẤM: nhấp đúp CHAM_DIEM.bat
+   → ket_qua\anh_da_cham\ : ảnh có ghi điểm
+        xanh = đúng, đỏ = sai, chấm xanh = đáp án đúng mà học sinh không tô,
+        vòng vàng = tô mờ hoặc tô 2 ô (cần thầy cô xem lại)
+   → ket_qua\bang_diem.xlsx : Bảng điểm / Chi tiết từng câu / Thống kê câu sai nhiều / Đáp án đã dùng
+
+4) CHẤM TRÊN ĐIỆN THOẠI: nhấp đúp CHAM_TREN_DIEN_THOAI.bat trên máy tính
+   → điện thoại bắt CÙNG WIFI, quét mã QR hiện trên máy tính (hoặc gõ địa chỉ http://192.168.x.x:8765)
+   → bấm "Chụp / chọn bài thi". Ảnh chụp được lưu vào bai_thi\dien_thoai, Excel tải bằng nút ⬇ Excel.
+   → Lần đầu Windows hỏi tường lửa: chọn Allow (Private network).
+
+5) TÊN HỌC SINH (tuỳ chọn): sao chép danh_sach_mau.xlsx thành danh_sach.xlsx, điền cột SBD và Họ tên.
+
+6) ĐIỂM: sửa trong cau_hinh.json
+   Phần I 0,25/câu · Phần II đúng 1/2/3/4 ý = 0,1/0,25/0,5/1 · Phần III 0,5/câu
+   Tổng quy về thang 10 = điểm đạt / điểm tối đa của đề × 10 (làm tròn 2 chữ số).
+   Phần III phải tô đúng y từng cột mới được điểm.
+
+MẸO CHỤP: đặt phiếu trên nền tối, chụp thẳng, đủ 4 ô vuông đen ở 4 góc, không bị bóng tay che.
+Cần Python + các gói: opencv-python, numpy, openpyxl, pillow (qrcode nếu muốn mã QR).

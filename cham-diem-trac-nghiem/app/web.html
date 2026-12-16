@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chấm phiếu trắc nghiệm</title>
+<style>
+  :root {
+    --bg: #f4f6f3; --card: #fff; --ink: #1c2b22; --muted: #66736b; --line: #e2e7e3;
+    --green: #1f6f43; --green-2: #e3f1e8; --red: #c0352b; --amber: #f5b400; --amber-2: #fff4d1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: var(--green); color: #fff; padding: 18px 16px 22px; }
+  header h1 { margin: 0; font-size: 21px; }
+  header p { margin: 4px 0 0; opacity: .85; font-size: 14px; }
+  main { max-width: 760px; margin: -12px auto 40px; padding: 0 16px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 14px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+         border: 0; border-radius: 14px; padding: 16px; font: inherit; font-weight: 700; cursor: pointer; }
+  .btn.main { background: var(--green); color: #fff; font-size: 18px; padding: 20px; }
+  .btn.sub { background: var(--green-2); color: var(--green); }
+  .btn.ghost { background: transparent; border: 1.5px solid var(--line); color: var(--ink); font-weight: 600; }
+  .btn:disabled { opacity: .5; }
+  input[type=file] { display: none; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .keys .k { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .keys .k:first-of-type { border-top: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .warn { background: var(--amber-2); border-radius: 10px; padding: 8px 10px; font-size: 14px; margin-top: 8px; }
+  .res { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: center; }
+  .res img { width: 92px; height: 130px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+  .score { font-size: 38px; font-weight: 800; color: var(--red); line-height: 1; }
+  .meta { font-size: 14px; color: var(--muted); margin-top: 4px; }
+  .parts { font-size: 14px; margin-top: 4px; }
+  .flag { display: inline-block; background: var(--amber); color: #3c2800; font-size: 12px; font-weight: 700;
+          border-radius: 6px; padding: 2px 7px; margin-top: 6px; }
+  .err { color: var(--red); font-weight: 600; }
+  .busy { display: none; align-items: center; gap: 10px; font-weight: 600; color: var(--green); }
+  .busy.on { display: flex; }
+  .spin { width: 20px; height: 20px; border: 3px solid var(--green-2); border-top-color: var(--green);
+          border-radius: 50%; animation: s 0.8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .pc { display: none; }
+  @media (min-width: 900px) {
+    .pc { display: flex; gap: 16px; align-items: center; }
+    .pc svg { width: 140px; height: 140px; flex: none; }
+    .pc b { font-size: 20px; }
+  }
+  .viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; overflow: auto; z-index: 9; }
+  .viewer.on { display: block; }
+  .viewer img { width: 100%; max-width: 1080px; display: block; margin: 0 auto; }
+  .viewer button { position: fixed; top: 12px; right: 12px; background: #fff; border: 0; border-radius: 20px;
+                   padding: 8px 14px; font-weight: 700; }
+  .tips { font-size: 14px; color: var(--muted); padding-left: 18px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chấm phiếu trắc nghiệm</h1>
+  <p>Mẫu THPT 2025 · chạy trong máy, không gửi ảnh ra ngoài</p>
+</header>
+<main>
+  <div class="card pc">
+    {{QR}}
+    <div>
+      <div class="muted">Điện thoại bắt cùng wifi, quét mã hoặc mở:</div>
+      <b>{{URL}}</b>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label class="btn main" for="fBai">📷 Chụp / chọn bài thi</label>
+    </div>
+    <input id="fBai" type="file" accept="image/*" multiple>
+    <div class="busy" id="busy"><div class="spin"></div><span id="busyTxt">Đang chấm…</span></div>
+    <ul class="tips">
+      <li>Chụp thẳng, đủ <b>4 ô vuông đen ở 4 góc</b>, đủ sáng.</li>
+      <li>Chọn được nhiều ảnh một lúc.</li>
+    </ul>
+  </div>
+
+  <div class="card keys" id="keys">
+    <h2>Đáp án</h2>
+    <div id="keyList" class="muted">Đang tải…</div>
+    <div id="keyLog"></div>
+    <div class="row" style="margin-top:10px">
+      <label class="btn sub" for="fKey">Chụp phiếu đáp án</label>
+      <button class="btn ghost" id="reload">Tải lại đáp án</button>
+    </div>
+    <input id="fKey" type="file" accept="image/*">
+    <p class="muted" style="margin:8px 0 0">Nhập tay: sửa file <b>dap_an/dap_an.xlsx</b> trên máy tính rồi bấm “Tải lại đáp án”.</p>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h2 style="margin:0">Đã chấm (<span id="cnt">0</span>)</h2>
+      <a class="btn sub" style="flex:0 0 auto;padding:10px 14px;text-decoration:none" href="/excel">⬇ Excel</a>
+    </div>
+    <div id="list"></div>
+  </div>
+</main>
+<div class="viewer" id="viewer"><button onclick="viewer.classList.remove('on')">Đóng ✕</button><img id="vImg" alt=""></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function renderKeys(keys, log) {
+  $('keyList').innerHTML = keys.length ? keys.map(k =>
+    `<div class="k"><span><b>Mã ${esc(k.made)}</b> · ${esc(k.src)}</span><span class="muted">${k.p1} + ${k.p2} + ${k.p3} câu</span></div>`
+  ).join('') : '<div class="err">Chưa có đáp án — chụp phiếu đáp án hoặc nhập tay.</div>';
+  const w = (log || []).filter(l => l.includes('⚠') || l.includes('!'));
+  $('keyLog').innerHTML = w.length ? `<div class="warn">${w.map(esc).join('<br>')}</div>` : '';
+}
+
+function card(r) {
+  const d = document.createElement('div');
+  d.className = 'card';
+  d.style.boxShadow = 'none'; d.style.border = '1px solid var(--line)'; d.style.marginTop = '10px';
+  if (r.error) { d.innerHTML = `<div class="err">${esc(r.name || '')} ${esc(r.error)}</div>`; return d; }
+  const p = r.parts;
+  d.innerHTML = `<div class="res">
+      <img src="${r.img}" alt="Bài đã chấm">
+      <div>
+        <div class="score">${r.diem ?? '—'}</div>
+        <div class="meta">SBD ${esc(r.sbd)} · Mã đề ${esc(r.made)}${r.name ? ' · ' + esc(r.name) : ''}</div>
+        ${p ? `<div class="parts">P.I ${p[0]}/${p[1]} · P.II ${p[2]}/${p[3]} · P.III ${p[4]}/${p[5]}</div>` : ''}
+        ${r.flags.length ? `<span class="flag">⚠ Cần xem lại</span><div class="muted" style="margin-top:4px">${r.flags.map(esc).join('<br>')}</div>` : ''}
+      </div></div>`;
+  d.querySelector('img').onclick = () => { $('vImg').src = r.img; $('viewer').classList.add('on'); };
+  return d;
+}
+
+function addResult(r) {
+  $('list').prepend(card(r));
+  $('cnt').textContent = $('list').querySelectorAll('.res').length;
+}
+
+// thu nhỏ ảnh trên máy (nhanh hơn qua wifi, đổi HEIC → JPEG)
+async function shrink(file, max = 2200) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+  } catch (e) { return file; }
+}
+
+async function post(url, blob) {
+  const r = await fetch(url, { method: 'POST', body: blob });
+  return r.json();
+}
+
+function busy(on, txt) { $('busy').classList.toggle('on', on); if (txt) $('busyTxt').textContent = txt; }
+
+$('fBai').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  for (let i = 0; i < files.length; i++) {
+    busy(true, `Đang chấm ${i + 1}/${files.length}…`);
+    try {
+      const j = await post('/api/cham', await shrink(files[i]));
+      addResult(j.ok ? j.result : { error: j.error, name: files[i].name + ':' });
+    } catch (err) { addResult({ error: 'Mất kết nối tới máy tính', name: files[i].name + ':' }); }
+  }
+  busy(false);
+};
+
+$('fKey').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  busy(true, 'Đang đọc phiếu đáp án…');
+  try {
+    const j = await post('/api/key', await shrink(f));
+    if (j.ok) renderKeys(j.keys, j.log); else alert(j.error);
+  } finally { busy(false); }
+};
+
+$('reload').onclick = async () => {
+  busy(true, 'Đang tải lại đáp án…');
+  try { const j = await post('/api/reload', new Blob()); renderKeys(j.keys, j.log); } finally { busy(false); }
+};
+
+fetch('/api/state').then(r => r.json()).then(j => {
+  renderKeys(j.keys, j.log);
+  j.results.forEach(addResult);
+});
+</script>
+</body>
+</html>
