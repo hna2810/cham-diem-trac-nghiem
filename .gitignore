@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+~$*
+cham-diem-trac-nghiem/bai_thi/
+cham-diem-trac-nghiem/ket_qua/
+cham-diem-trac-nghiem/dap_an/dap_an.xlsx
+cham-diem-trac-nghiem/danh_sach.xlsx

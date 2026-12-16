@@ -108,45 +108,107 @@ def _limit(im, side=2000):
 def _find_squares(im):
     """Các ô vuông đen đặc (mốc) trong ảnh."""
     g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    k = max(15, int(max(im.shape[:2]) / 60)) | 1
+    H, W = g.shape
+    k = max(15, int(max(H, W) / 60)) | 1
     bg = cv2.GaussianBlur(cv2.dilate(g, np.ones((k, k))), (0, 0), k / 2)
     ratio = g / np.maximum(bg, 1)
     th = ((ratio < 0.55) * 255).astype(np.uint8)
     cs, _ = cv2.findContours(th, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    min_side = max(im.shape[:2]) / 200
+    min_side, max_side = max(H, W) / 200, max(H, W) / 30
     out = []
     for c in cs:
         x, y, w, h = cv2.boundingRect(c)
-        if w < min_side or h < min_side or not (0.6 < w / h < 1.6):
+        if max(w, h) > max_side:
             continue
-        a = cv2.contourArea(c)
-        if a / (w * h) < 0.75:
-            continue
+        touch_l, touch_r = x <= 2, x + w >= W - 2
+        touch_t, touch_b = y <= 2, y + h >= H - 2
+        if not (touch_l or touch_r or touch_t or touch_b):
+            if w < min_side or h < min_side or not (0.6 < w / h < 1.6):
+                continue
+            if cv2.contourArea(c) / (w * h) < 0.75:
+                continue
+            # phải là ô vuông đen đặc, loại khung viền rỗng ruột
+            if np.count_nonzero(th[y:y + h, x:x + w]) / (w * h) < 0.65:
+                continue
+            cx, cy, sz = x + w / 2, y + h / 2, (w + h) / 2
+        else:
+            # cho phép ô góc bị cắt một phần sát mép ảnh
+            if (touch_l and touch_r) or (touch_t and touch_b):
+                continue
+            sz = max(w, h)
+            if sz < min_side * 1.5 or min(w, h) < sz * 0.25:
+                continue
+            if np.count_nonzero(th[y:y + h, x:x + w]) / (w * h) < 0.70:
+                continue
+            if touch_r and not (touch_t or touch_b):
+                cx, cy = x + sz / 2, y + h / 2
+            elif touch_l and not (touch_t or touch_b):
+                cx, cy = x + w - sz / 2, y + h / 2
+            elif touch_b and not (touch_l or touch_r):
+                cx, cy = x + w / 2, y + sz / 2
+            elif touch_t and not (touch_l or touch_r):
+                cx, cy = x + w / 2, y + h - sz / 2
+            else:
+                continue
         # xung quanh phải là giấy sáng
-        m = int(max(w, h) * 0.6)
-        y0, y1, x0, x1 = max(0, y - m), min(im.shape[0], y + h + m), max(0, x - m), min(im.shape[1], x + w + m)
+        m = int(sz * 0.6)
+        y0, y1, x0, x1 = max(0, y - m), min(H, y + h + m), max(0, x - m), min(W, x + w + m)
         ring = ratio[y0:y1, x0:x1].copy()
         ring[y - y0:y - y0 + h, x - x0:x - x0 + w] = np.nan
         if np.nanmean(ring) < 0.8:
             continue
-        out.append((x + w / 2, y + h / 2, (w + h) / 2))
+        out.append((cx, cy, sz))
     return out
+
+
+def _quad_score(q, all_pts):
+    tl, tr, br, bl = q
+    if len({tuple(p) for p in q.tolist()}) < 4:
+        return -1e9
+    wt, wb = np.linalg.norm(tr - tl), np.linalg.norm(br - bl)
+    hl, hr = np.linalg.norm(bl - tl), np.linalg.norm(br - tr)
+    w, h = (wt + wb) / 2, (hl + hr) / 2
+    if w < 50 or h < 50 or not (1.25 < max(h / w, w / h) < 1.8):
+        return -1e9
+    skew = abs(wt - wb) / max(wt, wb) + abs(hl - hr) / max(hl, hr)
+    cos_tl = abs(np.dot(tr - tl, bl - tl) / (wt * hl + 1e-6))
+    cos_br = abs(np.dot(bl - br, tr - br) / (wb * hr + 1e-6))
+    if skew > 0.25 or cos_tl > 0.25 or cos_br > 0.25:
+        return -1e9
+    bonus = 0.0
+    for px, py in all_pts:
+        pt = np.array([px, py])
+        for a, b in ((tl, tr), (bl, br)):
+            ab = b - a
+            t = np.dot(pt - a, ab) / (np.dot(ab, ab) + 1e-6)
+            if 0.15 < t < 0.85 and np.linalg.norm(pt - (a + t * ab)) < max(w, h) * 0.025:
+                bonus += 1.0
+    v1, v2 = br - tl, tr - bl
+    area = 0.5 * abs(float(v1[0] * v2[1] - v1[1] * v2[0]))
+    return bonus * 1e6 + area * (1.0 - 2.0 * skew - (cos_tl + cos_br))
 
 
 def _pick_corners(sq):
     if len(sq) < 4:
         return None
-    big = max(s[2] for s in sq)
-    cand = np.array([s[:2] for s in sq if s[2] > big * 0.6])
-    if len(cand) < 4:
-        return None
+    ref = float(np.median(sorted((s[2] for s in sq), reverse=True)[:8]))
+    big = [s for s in sq if s[2] >= ref * 0.72]
+    if len(big) < 4:
+        big = sq
+    cand = np.array([s[:2] for s in big], dtype=np.float32)
     s, d = cand.sum(1), cand[:, 0] - cand[:, 1]
-    tl, br = cand[s.argmin()], cand[s.argmax()]
-    tr, bl = cand[d.argmax()], cand[d.argmin()]
-    q = np.float32([tl, tr, br, bl])
-    if len({tuple(p) for p in q.tolist()}) < 4:
-        return None
-    return q
+    best_q = np.float32([cand[s.argmin()], cand[d.argmax()], cand[s.argmax()], cand[d.argmin()]])
+    best_sc = _quad_score(best_q, cand)
+    if len(cand) > 4:
+        for p_tl in cand[np.argsort(s)[:3]]:
+            for p_tr in cand[np.argsort(-d)[:3]]:
+                for p_br in cand[np.argsort(-s)[:3]]:
+                    for p_bl in cand[np.argsort(d)[:3]]:
+                        q = np.float32([p_tl, p_tr, p_br, p_bl])
+                        sc = _quad_score(q, cand)
+                        if sc > best_sc:
+                            best_sc, best_q = sc, q
+    return best_q if best_sc > -1e8 else None
 
 
 def _warp(im, q):
@@ -208,7 +270,20 @@ def _disk_offsets(r0, r1):
     return ys[m], xs[m]
 
 
-_RING = _disk_offsets(R_RING - 1.3, R_RING + 1.3)
+def _arc_offsets(r0, r1):
+    rr = int(np.ceil(r1))
+    ys, xs = np.mgrid[-rr:rr + 1, -rr:rr + 1]
+    d = np.sqrt(xs ** 2 + ys ** 2)
+    m = (d >= r0) & (d <= r1)
+    return [
+        (ys[m & (ys <= -np.abs(xs) * 0.4)], xs[m & (ys <= -np.abs(xs) * 0.4)]),
+        (ys[m & (ys >= np.abs(xs) * 0.4)], xs[m & (ys >= np.abs(xs) * 0.4)]),
+        (ys[m & (xs <= -np.abs(ys) * 0.4)], xs[m & (xs <= -np.abs(ys) * 0.4)]),
+        (ys[m & (xs >= np.abs(ys) * 0.4)], xs[m & (xs >= np.abs(ys) * 0.4)]),
+    ]
+
+
+_ARCS = _arc_offsets(R_RING - 1.3, R_RING + 1.3)
 _CORE = _disk_offsets(0, R_INNER)
 
 
@@ -221,7 +296,10 @@ def _sample(ink, pts, offs, dx=0, dy=0):
 
 
 def _ring_score(ink, pts, dx, dy):
-    return _sample(ink, pts, _RING, dx, dy).mean() - 0.5 * _sample(ink, pts, _CORE, dx, dy).mean()
+    # lấy min 4 cung viền để tránh bắt nhầm đường kẻ ngang/dọc của bảng
+    arcs = np.stack([_sample(ink, pts, a, dx, dy) for a in _ARCS], axis=0)
+    core = _sample(ink, pts, _CORE, dx, dy)
+    return float(np.percentile(arcs.min(axis=0) - 0.5 * core, 75))
 
 
 def _align(ink, pts, cx=0, cy=0, search=14, step=2):
@@ -242,23 +320,92 @@ def _align(ink, pts, cx=0, cy=0, search=14, step=2):
     return bd
 
 
+def _measure_split(ink, blk, cx, cy, top_keys, bot_keys, y_t, y_b, search=5):
+    """Căn tách nửa trên / nửa dưới cho khối cao để bám theo độ cong giấy."""
+    dx_t, dy_t = _align(ink, [blk[k] for k in top_keys], cx, cy, search=search, step=1)
+    dx_b, dy_b = _align(ink, [blk[k] for k in bot_keys], cx, cy, search=search, step=1)
+    out = {}
+    for k, (x, y) in blk.items():
+        t = (y - y_t) / (y_b - y_t)
+        ox, oy = dx_t + t * (dx_b - dx_t), dy_t + t * (dy_b - dy_t)
+        out[k] = (x + ox, y + oy, float(_sample(ink, [(x, y)], _CORE, ox, oy)[0]))
+    return out
+
+
+def _walk_blocks(ink, blocks, order, search_mid=8, search_step=7):
+    """Căn từ khối giữa lan ra hai bên để tránh nhảy nhầm sang cột bên cạnh."""
+    allpts = [p for blk in blocks for p in blk.values()]
+    gx, gy = _align(ink, allpts, search=16, step=2)
+    offs = {}
+    for idx, parent in order:
+        cx, cy = offs[parent] if parent is not None else (gx, gy)
+        sr = search_step if parent is not None else search_mid
+        offs[idx] = _align(ink, list(blocks[idx].values()), cx, cy, search=sr, step=2)
+    return offs
+
+
 def measure(warped):
     """{section: {key: (x, y, score)}} — score = độ mực trung bình trong lõi ô.
 
-    Căn 2 tầng: cả phần (±16px, tránh trượt nửa hàng) rồi từng khối (±6px)."""
+    Căn SBD & Mã đề mượt theo hàng; các khối P.I–P.III căn từ giữa lan ra hai bên."""
     ink = ink_map(warped)
     res = {}
-    for sec, blocks in TEMPLATE.items():
-        res[sec] = {}
-        allpts = [p for blk in blocks for p in blk.values()]
-        gx, gy = _align(ink, allpts, search=16)
-        for blk in blocks:
-            keys = list(blk)
-            pts = [blk[k] for k in keys]
-            dx, dy = _align(ink, pts, gx, gy, search=6, step=1)
-            sc = _sample(ink, pts, _CORE, dx, dy)
-            for k, (x, y), s in zip(keys, pts, sc):
-                res[sec][k] = (x + dx, y + dy, float(s))
+
+    sbd_blk = TEMPLATE['sbd'][0]
+    sbd_offs = {}
+    cx, cy = _align(ink, [sbd_blk[(c, str(r))] for r in range(2) for c in range(6)], search=12, step=2)
+    for r in range(10):
+        pts = [sbd_blk[(c, str(i))] for i in range(max(0, r - 1), min(10, r + 2)) for c in range(6)]
+        cx, cy = _align(ink, pts, cx, cy, search=4, step=1)
+        sbd_offs[r] = (cx, cy)
+    res['sbd'] = {}
+    for k, (x, y) in sbd_blk.items():
+        dx, dy = sbd_offs[int(k[1])]
+        res['sbd'][k] = (x + dx, y + dy, float(_sample(ink, [(x, y)], _CORE, dx, dy)[0]))
+
+    made_blk = TEMPLATE['made'][0]
+    res['made'] = {}
+    for r in range(10):
+        pts = [made_blk[(c, str(i))] for i in range(max(0, r - 1), min(10, r + 2)) for c in range(3)]
+        sx, sy = sbd_offs[r]
+        mx, my = _align(ink, pts, sx, sy, search=6, step=1)
+        for c in range(3):
+            k = (c, str(r))
+            x, y = made_blk[k]
+            res['made'][k] = (x + mx, y + my, float(_sample(ink, [(x, y)], _CORE, mx, my)[0]))
+
+    p1_blks = TEMPLATE['p1']
+    p1_offs = _walk_blocks(ink, p1_blks, [(1, None), (0, 1), (2, None), (3, 2)], search_mid=8, search_step=8)
+    res['p1'] = {}
+    for bi, blk in enumerate(p1_blks):
+        top_k = [k for k in blk if k[0] % 10 < 5]
+        bot_k = [k for k in blk if k[0] % 10 >= 5]
+        y_t = float(np.mean([blk[k][1] for k in top_k]))
+        y_b = float(np.mean([blk[k][1] for k in bot_k]))
+        res['p1'].update(_measure_split(ink, blk, *p1_offs[bi], top_k, bot_k, y_t, y_b, search=4))
+
+    p2_blks = TEMPLATE['p2']
+    p2_offs = _walk_blocks(ink, p2_blks, [(1, None), (0, 1), (2, None), (3, 2)], search_mid=8, search_step=10)
+    res['p2'] = {}
+    for bi, blk in enumerate(p2_blks):
+        keys = list(blk)
+        pts = [blk[k] for k in keys]
+        dx, dy = p2_offs[bi]
+        sc = _sample(ink, pts, _CORE, dx, dy)
+        for k, (x, y), s in zip(keys, pts, sc):
+            res['p2'][k] = (x + dx, y + dy, float(s))
+
+    p3_blks = TEMPLATE['p3']
+    p3_offs = _walk_blocks(ink, p3_blks, [(2, None), (1, 2), (0, 1), (3, None), (4, 3), (5, 4)], search_mid=8, search_step=7)
+    res['p3'] = {}
+    top_syms, bot_syms = {'-', ',', '0', '1', '2', '3', '4'}, {'4', '5', '6', '7', '8', '9'}
+    for bi, blk in enumerate(p3_blks):
+        top_k = [k for k in blk if k[2] in top_syms]
+        bot_k = [k for k in blk if k[2] in bot_syms]
+        y_t = float(np.mean([blk[k][1] for k in top_k]))
+        y_b = float(np.mean([blk[k][1] for k in bot_k]))
+        res['p3'].update(_measure_split(ink, blk, *p3_offs[bi], top_k, bot_k, y_t, y_b, search=6))
+
     return res, ink
 
 
