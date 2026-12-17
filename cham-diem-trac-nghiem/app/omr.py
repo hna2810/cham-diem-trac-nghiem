@@ -332,10 +332,10 @@ def _measure_split(ink, blk, cx, cy, top_keys, bot_keys, y_t, y_b, search=5):
     return out
 
 
-def _walk_blocks(ink, blocks, order, search_mid=8, search_step=7):
+def _walk_blocks(ink, blocks, order, search_mid=8, search_step=7, start=(0, 0), search_all=16):
     """Căn từ khối giữa lan ra hai bên để tránh nhảy nhầm sang cột bên cạnh."""
     allpts = [p for blk in blocks for p in blk.values()]
-    gx, gy = _align(ink, allpts, search=16, step=2)
+    gx, gy = _align(ink, allpts, start[0], start[1], search=search_all, step=2)
     offs = {}
     for idx, parent in order:
         cx, cy = offs[parent] if parent is not None else (gx, gy)
@@ -396,7 +396,12 @@ def measure(warped):
             res['p2'][k] = (x + dx, y + dy, float(s))
 
     p3_blks = TEMPLATE['p3']
-    p3_offs = _walk_blocks(ink, p3_blks, [(2, None), (1, 2), (0, 1), (3, None), (4, 3), (5, 4)], search_mid=8, search_step=7)
+    # P.III các hàng giống hệt nhau, tìm rộng dễ trượt cả lưới 1 hàng (~25px):
+    # lấy độ lệch P.II làm mốc và chỉ tìm quanh đó
+    p2x = float(np.mean([o[0] for o in p2_offs.values()]))
+    p2y = float(np.mean([o[1] for o in p2_offs.values()]))
+    p3_offs = _walk_blocks(ink, p3_blks, [(2, None), (1, 2), (0, 1), (3, None), (4, 3), (5, 4)],
+                           search_mid=6, search_step=6, start=(int(round(p2x)), int(round(p2y + 6))), search_all=10)
     res['p3'] = {}
     top_syms, bot_syms = {'-', ',', '0', '1', '2', '3', '4'}, {'4', '5', '6', '7', '8', '9'}
     for bi, blk in enumerate(p3_blks):
@@ -415,10 +420,26 @@ SURE_GAP = 32      # đậm hơn nền chừng này = chắc chắn tô
 EMPTY_GAP = 7      # dưới nền + chừng này = chắc chắn trống
 
 
-def _thresholds(scores):
-    """Ngưỡng theo nền từng phần của phiếu (ảnh mờ/tối thì nền cao hơn)."""
+def _ink_level(meas):
+    """Độ mực điển hình của ô đã tô trên cả phiếu (trung vị các ô đậm rõ)."""
+    s = np.array([v[2] for sec in meas.values() for v in sec.values()])
+    base = float(np.percentile(s, 40))
+    hi = s[s > base + 40]
+    return float(np.median(hi)) if len(hi) >= 5 else None
+
+
+def _thresholds(scores, level=None):
+    """Ngưỡng theo nền từng phần + theo độ mực thật của phiếu.
+
+    Ô trống dính bóng tay/viền ô chỉ ~25-35 còn ô tô ~70-150, nên ngưỡng tô
+    lấy ~45% mức mực điển hình thay vì chỉ cao hơn nền một chút."""
     base = float(np.percentile(scores, 40))
-    return max(26.0, base + FILL_GAP), base + SURE_GAP, base + EMPTY_GAP
+    fill_min, fill_sure, empty_max = max(26.0, base + FILL_GAP), base + SURE_GAP, base + EMPTY_GAP
+    if level:
+        fill_min = max(fill_min, 0.45 * level)
+        fill_sure = max(fill_sure, 0.62 * level)
+        empty_max = max(empty_max, 0.3 * level)
+    return fill_min, fill_sure, empty_max
 
 
 def _classify(scores, th):
@@ -439,7 +460,8 @@ def _classify(scores, th):
 def read_sheet(warped):
     """Đọc toàn phiếu. Ô tô nhiều -> '*', không tô -> '' (P.III: ' ' cho cột trống)."""
     meas, ink = measure(warped)
-    th = {sec: _thresholds([v[2] for v in meas[sec].values()]) for sec in meas}
+    level = _ink_level(meas)
+    th = {sec: _thresholds([v[2] for v in meas[sec].values()], level) for sec in meas}
     r = {'flags': [], 'flag_pts': [], 'cells': meas, 'th': th}
 
     def group(sec, keys, msg):

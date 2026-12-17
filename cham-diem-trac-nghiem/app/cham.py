@@ -283,7 +283,8 @@ def grade(r, key, cfg):
         if not a:
             continue
         s = r['p3'][i]
-        pt = cfg['diem_phan_III_moi_cau'] if s == a else 0
+        # tô lệch cột (vd chỉ tô cột 2) vẫn tính nếu dãy ký tự giống đáp án
+        pt = cfg['diem_phan_III_moi_cau'] if s.strip() == a.strip() else 0
         p3s += pt
         p3m += cfg['diem_phan_III_moi_cau']
         det.append(('III', f'{i + 1}', s.strip(), a.strip(), pt, cfg['diem_phan_III_moi_cau']))
