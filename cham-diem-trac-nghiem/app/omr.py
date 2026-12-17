@@ -123,14 +123,18 @@ def _find_squares(im):
         touch_l, touch_r = x <= 2, x + w >= W - 2
         touch_t, touch_b = y <= 2, y + h >= H - 2
         if not (touch_l or touch_r or touch_t or touch_b):
-            if w < min_side or h < min_side or not (0.6 < w / h < 1.6):
+            (cx, cy), (rw, rh), _ = cv2.minAreaRect(c)
+            if min(rw, rh) < min_side or not (0.6 < rw / max(rh, 1e-6) < 1.6):
                 continue
-            if cv2.contourArea(c) / (w * h) < 0.75:
+            a = cv2.contourArea(c)
+            if a / max(rw * rh, 1e-6) < 0.75:
                 continue
             # phải là ô vuông đen đặc, loại khung viền rỗng ruột
-            if np.count_nonzero(th[y:y + h, x:x + w]) / (w * h) < 0.65:
+            mk = np.zeros((h, w), np.uint8)
+            cv2.drawContours(mk, [c - [x, y]], -1, 255, -1)
+            if np.count_nonzero(th[y:y + h, x:x + w] & mk) / max(a, 1) < 0.65:
                 continue
-            cx, cy, sz = x + w / 2, y + h / 2, (w + h) / 2
+            sz = (rw + rh) / 2
         else:
             # cho phép ô góc bị cắt một phần sát mép ảnh
             if (touch_l and touch_r) or (touch_t and touch_b):
@@ -224,26 +228,119 @@ def _dark_at(im, x, y, r=8):
     return float(patch.mean()) if patch.size else 255.0
 
 
-def straighten(im):
+# Tâm các ô vuông đen in sẵn trên phiếu (khung chuẩn), cờ True = ô lớn
+MARKS = [(40, 40, 1), (776, 40, 1), (1040, 40, 1), (932, 311, 0), (930, 470, 0),
+         (42, 504, 1), (774, 498, 1), (1022, 502, 1),
+         (306, 562, 0), (538, 566, 0), (768, 570, 0),
+         (306, 844, 0), (540, 846, 0), (770, 848, 0),
+         (306, 886, 0), (540, 887, 0), (772, 889, 0),
+         (305, 1056, 0), (542, 1056, 0), (774, 1056, 0),
+         (236, 1076, 0), (390, 1076, 0), (691, 1078, 0), (841, 1079, 0),
+         (238, 1516, 0), (392, 1518, 0), (543, 1518, 0), (694, 1516, 0), (844, 1516, 0),
+         (40, 1550, 1), (1040, 1550, 1)]
+_MK = np.float32([m[:2] for m in MARKS])
+_CORNER_IDX = [0, 2, 30, 29]          # TL TR BR BL
+
+
+def _match(H, pts, tol):
+    """Chiếu ô mốc (khung chuẩn -> ảnh) bằng H, ghép với ô vuông tìm được gần nhất."""
+    proj = cv2.perspectiveTransform(_MK[None], H)[0]
+    d = np.linalg.norm(proj[:, None, :] - pts[None, :, :], axis=2)
+    j = d.argmin(1)
+    ok = d[np.arange(len(_MK)), j] < tol
+    # một ô vuông chỉ ghép 1 mốc
+    used = {}
+    for i in np.where(ok)[0]:
+        if j[i] in used and d[used[j[i]], j[i]] <= d[i, j[i]]:
+            ok[i] = False
+            continue
+        if j[i] in used:
+            ok[used[j[i]]] = False
+        used[j[i]] = i
+    return ok, j
+
+
+def _register(sq, side):
+    """Tìm phép chiếu khung chuẩn -> ảnh khớp nhiều ô mốc nhất.
+
+    Không cần đủ 4 góc: thử mọi bộ 3 ô vuông lớn làm 3 góc, giữ phương án
+    trùng nhiều ô mốc nhất rồi tinh chỉnh bằng toàn bộ ô mốc ghép được.
+    Nhờ vậy góc bị che / phiếu dưới lộ ra / ảnh xoay đều không làm chọn nhầm."""
+    if len(sq) < 3:
+        return None, 0
+    pts = np.float32([s[:2] for s in sq])
+    sizes = np.float32([s[2] for s in sq])
+    ref = float(np.median(np.sort(sizes)[::-1][:6]))
+    big = [i for i in range(len(sq)) if sizes[i] >= ref * 0.6]
+    big = sorted(big, key=lambda i: -sizes[i])[:12]
+    tol = side * 0.025
+    best, best_n = None, 0
+    src_sets = [[_CORNER_IDX[a] for a in t] for t in
+                ((0, 1, 3), (0, 1, 2), (1, 2, 3), (0, 2, 3))]
+    for t in src_sets:
+        src = _MK[t]
+        for a in big:
+            for b in big:
+                if b == a:
+                    continue
+                for c in big:
+                    if c in (a, b):
+                        continue
+                    dst = pts[[a, b, c]]
+                    A = cv2.getAffineTransform(src, dst)
+                    if np.linalg.det(A[:, :2]) <= 0:      # ảnh gương: loại
+                        continue
+                    sc = np.sqrt(np.linalg.det(A[:, :2]))
+                    if not (side * 0.25 / 1000 < sc < side * 1.2 / 1000 * 1.5):
+                        continue
+                    H = np.vstack([A, [0, 0, 1]])
+                    ok, _ = _match(H, pts, tol)
+                    n = int(ok.sum())
+                    if n > best_n:
+                        best, best_n = H, n
+    if best is None:
+        return None, 0
+    H = best
+    for _ in range(3):                           # tinh chỉnh phối cảnh
+        ok, j = _match(H, pts, tol)
+        if ok.sum() < 4:
+            break
+        H2, _m = cv2.findHomography(_MK[ok], pts[j[ok]], cv2.RANSAC, tol * 0.6)
+        if H2 is None:
+            break
+        H = H2
+    ok, _ = _match(H, pts, tol * 0.8)
+    return H, int(ok.sum())
+
+
+def _mark_visible(warped):
+    """Ô mốc nào không còn đen trong ảnh đã nắn (bị che / nằm ngoài ảnh / lệch)."""
+    g = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    bad = []
+    for i, (x, y, b) in enumerate(MARKS):
+        r = 9 if b else 4
+        inner = g[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]
+        R = r + 14
+        outer = g[max(0, y - R):y + R + 1, max(0, x - R):x + R + 1]
+        if inner.size == 0 or outer.size == 0 or inner.mean() > 0.6 * np.percentile(outer, 90):
+            bad.append(i)
+    return bad
+
+
+def straighten(im, info=None):
     """Trả về ảnh phiếu đã nắn thẳng (OUT_W x OUT_H) hoặc raise ValueError."""
     im = _limit(im)
-    for attempt in range(2):
-        q = _pick_corners(_find_squares(im))
-        if q is None:
-            raise ValueError('Không tìm thấy 4 ô vuông đen ở góc phiếu (chụp đủ cả 4 góc)')
-        w = (np.linalg.norm(q[1] - q[0]) + np.linalg.norm(q[2] - q[3])) / 2
-        h = (np.linalg.norm(q[3] - q[0]) + np.linalg.norm(q[2] - q[1])) / 2
-        if w > h and attempt == 0:          # ảnh chụp ngang
-            im = cv2.rotate(im, cv2.ROTATE_90_CLOCKWISE)
-            continue
-        break
-    ratio = h / w
-    if not (1.25 < ratio < 1.8):
-        raise ValueError('Khung 4 góc không đúng tỉ lệ phiếu (kiểm tra lại ảnh)')
-    out = _warp(im, q)
-    # phiếu lộn ngược? ô vuông giữa trên (≈780,40) phải tối, điểm đối xứng phải sáng
-    if _dark_at(out, 780, 40) > _dark_at(out, OUT_W - 780, OUT_H - 40):
-        out = cv2.rotate(out, cv2.ROTATE_180)
+    side = max(im.shape[:2])
+    H, n = _register(_find_squares(im), side)
+    if H is None or n < 8:
+        raise ValueError('Không nhận ra khung phiếu (ảnh mờ, bị che nhiều hoặc thiếu góc) — chụp lại')
+    out = cv2.warpPerspective(im, np.linalg.inv(H), (OUT_W, OUT_H), flags=cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    bad = _mark_visible(out)
+    if len(bad) > len(MARKS) // 2:
+        raise ValueError('Khung phiếu khớp không chắc chắn — chụp lại thẳng, đủ sáng, đủ 4 góc')
+    if info is not None:
+        info['missing_marks'] = bad
     return out
 
 
@@ -256,9 +353,12 @@ def ink_map(warped):
     paper_L = cv2.GaussianBlur(cv2.dilate(L, np.ones((31, 31))), (0, 0), 12)
     a = cv2.GaussianBlur(cv2.medianBlur(lab[..., 1].astype(np.uint8), 31).astype(np.float32), (0, 0), 12)
     b = cv2.GaussianBlur(cv2.medianBlur(lab[..., 2].astype(np.uint8), 31).astype(np.float32), (0, 0), 12)
-    dL = np.clip(paper_L - L, 0, None)
+    # đo theo TỈ LỆ so với giấy xung quanh: vùng bị bóng tay/bóng đổ tối đi
+    # thì cả giấy lẫn mực cùng tối, tỉ lệ giữ nguyên (hiệu số thì bị co lại)
+    gain = 200.0 / np.maximum(paper_L, 40)
+    dL = np.clip(paper_L - L, 0, None) * gain
     # sắc độ: L*a*b của OpenCV dải 0..255; nhân 1.4 để đỏ/xanh nhạt vẫn nổi
-    dC = np.sqrt((lab[..., 1] - a) ** 2 + (lab[..., 2] - b) ** 2) * 1.4
+    dC = np.sqrt((lab[..., 1] - a) ** 2 + (lab[..., 2] - b) ** 2) * 1.4 * np.sqrt(gain)
     return np.maximum(dL, dC)
 
 
@@ -517,7 +617,26 @@ def read_sheet(warped):
 
 def read_image(path_or_img):
     im = imread(path_or_img) if not isinstance(path_or_img, np.ndarray) else path_or_img
-    warped = straighten(im)
+    info = {}
+    warped = straighten(im, info)
     res = read_sheet(warped)
     res['warped'] = warped
+    # bóng đậm: nền giấy một phần tối hơn hẳn phần sáng nhất -> đọc kém tin cậy
+    g = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
+    paper = cv2.dilate(g, np.ones((25, 25), np.uint8))
+    zones_y = {'SBD/Mã đề': (150, 470), 'Phần I': (590, 835), 'Phần II': (945, 1045), 'Phần III': (1165, 1475)}
+    lv = {z: float(np.percentile(paper[a:b, 70:1010], 10)) for z, (a, b) in zones_y.items()}
+    top = max(float(np.percentile(paper[150:1475, 70:1010], 95)), 1)
+    dark = [z for z, v in lv.items() if v < 0.55 * top]
+    if dark:
+        res['flags'].insert(0, 'Ảnh có bóng đậm ở: ' + ', '.join(dark) + ' — kiểm tra lại hoặc chụp lại')
+    bad = info.get('missing_marks', [])
+    if bad:
+        zones = []
+        for i in bad:
+            y = MARKS[i][1]
+            z = ('SBD/Mã đề' if y < 540 else 'Phần I' if y < 870 else 'Phần II' if y < 1070 else 'Phần III')
+            if z not in zones:
+                zones.append(z)
+        res['flags'].insert(0, 'Ảnh bị che/khuất/bóng đậm gần: ' + ', '.join(zones) + ' — kiểm tra lại')
     return res
