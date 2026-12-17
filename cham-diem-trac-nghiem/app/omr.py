@@ -124,10 +124,12 @@ def _find_squares(im):
         touch_t, touch_b = y <= 2, y + h >= H - 2
         if not (touch_l or touch_r or touch_t or touch_b):
             (cx, cy), (rw, rh), _ = cv2.minAreaRect(c)
-            if min(rw, rh) < min_side or not (0.6 < rw / max(rh, 1e-6) < 1.6):
+            # chụp xiên làm ô vuông dẹt đi -> cho tỉ lệ cạnh rộng hơn
+            if min(rw, rh) < min_side * 0.7 or not (0.45 < rw / max(rh, 1e-6) < 2.2):
                 continue
             a = cv2.contourArea(c)
-            if a / max(rw * rh, 1e-6) < 0.75:
+            # hình vuông lấp đầy khung ~0.9+, ô tròn đã tô chỉ ~0.78 -> loại ô tròn
+            if a / max(rw * rh, 1e-6) < 0.84:
                 continue
             # phải là ô vuông đen đặc, loại khung viền rỗng ruột
             mk = np.zeros((h, w), np.uint8)
@@ -274,7 +276,7 @@ def _register(sq, side):
     big = [i for i in range(len(sq)) if sizes[i] >= ref * 0.6]
     big = sorted(big, key=lambda i: -sizes[i])[:12]
     tol = side * 0.025
-    best, best_n = None, 0
+    cands = []
     src_sets = [[_CORNER_IDX[a] for a in t] for t in
                 ((0, 1, 3), (0, 1, 2), (1, 2, 3), (0, 2, 3))]
     for t in src_sets:
@@ -294,23 +296,30 @@ def _register(sq, side):
                     if not (side * 0.25 / 1000 < sc < side * 1.2 / 1000 * 1.5):
                         continue
                     H = np.vstack([A, [0, 0, 1]])
-                    ok, _ = _match(H, pts, tol)
+                    ok, _ = _match(H, pts, tol * 2)     # ảnh xiên: 3 điểm chỉ xấp xỉ, nới rộng
                     n = int(ok.sum())
-                    if n > best_n:
-                        best, best_n = H, n
-    if best is None:
+                    if n >= 5:
+                        cands.append((n, H))
+    if not cands:
         return None, 0
-    H = best
-    for _ in range(3):                           # tinh chỉnh phối cảnh
-        ok, j = _match(H, pts, tol)
-        if ok.sum() < 4:
+    cands.sort(key=lambda c: -c[0])
+    best, best_n = None, 0
+    seen = []
+    for _n, H in cands[:40]:                     # tinh chỉnh vài phương án tốt nhất
+        for t in (2.0, 1.6, 1.3, 1.0, 1.0):      # phối cảnh, siết dần
+            ok, j = _match(H, pts, tol * t)
+            if ok.sum() < 4:
+                break
+            H2, _m = cv2.findHomography(_MK[ok], pts[j[ok]], cv2.RANSAC, tol * 0.6)
+            if H2 is None:
+                break
+            H = H2
+        ok, _ = _match(H, pts, tol * 0.8)
+        if ok.sum() > best_n:
+            best, best_n = H, int(ok.sum())
+        if best_n >= len(MARKS) - 2:
             break
-        H2, _m = cv2.findHomography(_MK[ok], pts[j[ok]], cv2.RANSAC, tol * 0.6)
-        if H2 is None:
-            break
-        H = H2
-    ok, _ = _match(H, pts, tol * 0.8)
-    return H, int(ok.sum())
+    return best, best_n
 
 
 def _mark_visible(warped):
@@ -630,6 +639,11 @@ def read_image(path_or_img):
     dark = [z for z, v in lv.items() if v < 0.55 * top]
     if dark:
         res['flags'].insert(0, 'Ảnh có bóng đậm ở: ' + ', '.join(dark) + ' — kiểm tra lại hoặc chụp lại')
+    # lóa đèn/flash: mảng giấy cháy trắng làm ô tô bị nhạt đi
+    sat = (cv2.GaussianBlur(g, (0, 0), 3) >= 245).astype(np.uint8)
+    glare = [z for z, (a, b) in zones_y.items() if sat[a:b, 70:1010].mean() > 0.03]
+    if glare:
+        res['flags'].insert(0, 'Ảnh bị lóa sáng ở: ' + ', '.join(glare) + ' — kiểm tra lại hoặc chụp lại')
     bad = info.get('missing_marks', [])
     if bad:
         zones = []
