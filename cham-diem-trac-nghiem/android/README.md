@@ -1,15 +1,27 @@
-# Chấm Phiếu Android 1.0 · ngoại tuyến
+# Chấm Phiếu 1.1 cho Android 8 trở lên
 
-Cài Cham-Phieu-1.0.apk trên Android 8 trở lên. Ứng dụng không yêu cầu Internet. Bản 1.0 cài riêng với các bản 0.x. Dữ liệu cũ không tự chuyển. Hãy xuất CSV từ ứng dụng cũ trước khi gỡ.
+Cài Cham-Phieu-1.1.apk trực tiếp trên bản 1.0 để giữ bài đã lưu. Ứng dụng hoạt động ngoại tuyến. Dữ liệu bản 0.x thuộc gói khác.
 
-1. Nhập đáp án hoặc chọn ảnh phiếu đáp án. Kiểm tra và sửa trước khi lưu. Mỗi đợt dùng một đáp án chung cho mọi mã đề.
-2. Phần I nhập liên tiếp các chữ A–D. Phần II nhập nhóm bốn ý Đ/S, ví dụ ĐSSĐ ____ SĐSS để bỏ câu 2. Phần III nhập các số cách nhau bằng khoảng trắng. Dùng _ cho câu trống. Dấu * là ô tô nhiều.
-3. Chọn nhiều ảnh hoặc quét tự động. Khi quét, giữ trọn bốn góc trong khung. Chờ báo lưu rồi đổi bài. Ảnh có cảnh báo cần xác nhận khi quét. Khi chọn nhiều ảnh, ứng dụng lưu bài có cảnh báo để kiểm tra sau.
-4. Dừng quét và nhấn thanh dưới cùng để xem ảnh, sửa bài, đổi đáp án hoặc xuất CSV. Nhập cột SBD và mã đề dưới dạng văn bản trong Excel để giữ số 0 đầu. Xuất trước khi xóa đợt hoặc gỡ ứng dụng. CSV không chứa ảnh.
-5. Điểm mỗi câu phần I là 0,25 và phần III là 0,5. Phần II lần lượt được 0 / 0,1 / 0,25 / 0,5 / 1 điểm. Tổng quy về thang 10.
+## Đáp án
 
-**Kiểm tra thủ công mọi bài trước khi dùng điểm.** Dùng ảnh gốc. Bộ đọc Java trên máy tính khớp từng câu và điểm với bảng tham chiếu trên 4 ảnh gốc và 20 biến thể xoay hoặc thu nhỏ kèm nén. 26 ảnh có vòng màu của lần chấm cũ đều bị chặn. Các phép thử này không bảo đảm kết quả trên mọi ảnh. Chưa xác minh bằng chấm tay hoặc thử camera trên thiết bị Android thật. Kết quả có thể khác sau khi nén ảnh. Chưa hỗ trợ nhập Excel, nhiều đáp án trong một đợt hay xuất ảnh có đánh dấu.
+Mỗi đợt dùng một đáp án chung. Chọn Chụp phiếu đáp án và đặt cả bốn góc phiếu trong khung. Ứng dụng tự đưa đáp án vào bảng sau hai lần đọc trùng nhau. Bạn cũng có thể chọn ảnh có sẵn hoặc nhập theo bảng.
 
-## Biên dịch
+- Phần I có 40 hàng. Chọn A, B, C hoặc D. Chạm lại để bỏ chọn.
+- Phần II có 8 hàng và các cột a, b, c, d. Chạm để chuyển giữa Đúng, Sai và trống.
+- Phần III có 6 câu. Mỗi số dài tối đa 4 ký tự, kể cả dấu âm và dấu phẩy.
 
-Dùng build.ps1 với JDK 17, SDK 35 và build tools trong thư mục android-omr-tools ở hồ sơ người dùng. Khóa ký nằm ngoài Git trong .android-omr-release của tài khoản Windows. Mật khẩu được bảo vệ bằng DPAPI. Cần giữ khóa và quyền truy cập tài khoản để ký bản cập nhật. Có thể chạy GradeTest bằng JDK với Grade.java. Các tệp Python và máy chủ dành cho phiên bản cũ.
+Bỏ trống câu không dùng. Kiểm tra cả ba phần trước khi lưu. Khi thay đổi đáp án, ứng dụng tính lại điểm các bài đã lưu. Điểm mỗi câu phần I là 0,25 và phần III là 0,5. Phần II lần lượt được 0 / 0,1 / 0,25 / 0,5 / 1 điểm. Tổng quy về thang 10.
+
+## Chấm và xuất
+
+Quét tự động hoặc chọn nhiều ảnh gốc chưa có vòng màu chấm điểm. Chờ báo lưu rồi đổi bài. Chạm vào bài để xem ảnh, kiểm tra và sửa kết quả. Kiểm tra cảnh báo trước khi sử dụng điểm.
+
+Ảnh tên lấy từ dòng 4 trên mẫu phiếu hiện tại sau khi căn thẳng. Không nhận dạng chữ. Chữ nằm ngoài vùng này có thể bị cắt. Bản cập nhật sẽ thử cắt ảnh tên cho bài cũ nếu còn ảnh gốc.
+
+Chọn Xuất Excel để lưu tệp XLSX có ảnh tên ở cột C. Dùng trình đọc hỗ trợ hình ảnh nhúng. Tệp chứa thông tin cá nhân, chỉ chia sẻ với người có quyền xem. CSV trong Tùy chọn chỉ lưu văn bản. Xuất trước khi xóa đợt hoặc gỡ ứng dụng.
+
+## Kiểm tra và biên dịch
+
+Bộ đọc Java trên máy tính khớp bảng tham chiếu với 4 phiếu gốc và 20 biến thể. 26 ảnh đã chấm có vòng màu bị chặn. Đã kiểm tra ảnh nhúng và vị trí từng hàng trên 4 bài. Chưa kiểm thử camera và giao diện trên điện thoại thật.
+
+Dùng build.ps1 với JDK 17, SDK 35 và build tools trong android-omr-tools ở hồ sơ người dùng. Khóa ký nằm ngoài Git trong .android-omr-release của tài khoản Windows. Mật khẩu được bảo vệ bằng DPAPI. Cần giữ khóa và quyền truy cập tài khoản để ký bản cập nhật.

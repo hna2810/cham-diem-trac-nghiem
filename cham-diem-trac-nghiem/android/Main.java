@@ -59,6 +59,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
  byte[] draftPhoto;
  File photo(int i){return new File(getFilesDir(),"sheet-"+i+".jpg");}
  void clearSession(){
+  for(int i=1;i<=count();i++)if(nameFile(i).exists()&&!nameFile(i).delete()){status.setText("Không xóa được ảnh tên");return;}
   for(int i=1;i<=count();i++)if(photo(i).exists()&&!photo(i).delete()){
    status.setText("Không xóa được ảnh "+i);return;
   }
@@ -76,40 +77,122 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
  }
  void setup(){
   root.removeAllViews();
-  add(text("CHẤM PHIẾU    /    NGOẠI TUYẾN",14,teal));
-  add(text("Bắt đầu chấm",28,pine));
-  add(text("Mỗi đợt dùng một đáp án chung. Điểm được quy về thang 10. Ảnh và điểm chỉ lưu trên điện thoại. Dùng ảnh gốc chưa có vòng màu chấm điểm.",16,muted));
-  add(button("Nhập đáp án",v->{if(!busy)edit(-1);}));
-  add(button("Đọc ảnh đáp án",v->{if(!busy)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"),8);}));
-  status=text("Chụp rõ cả bốn góc và kiểm tra lại từng phần trước khi lưu.",15,muted);add(status);
+  add(text("CHẤM PHIẾU     •     NGOẠI TUYẾN",13,teal));
+  TextView title=text("Tạo đáp án",30,pine);title.setTypeface(Typeface.DEFAULT_BOLD);add(title);
+  add(text("Một đáp án chung cho cả đợt. Bạn có thể kiểm tra và sửa từng câu trước khi chấm.",16,muted));
+  add(button("Chụp phiếu đáp án",v->captureKey()));
+  Button manual=button("Nhập theo bảng",v->{if(!busy)edit(-1);});manual.setBackground(round(pine));add(manual);
+  add(button("Chọn ảnh đáp án từ máy",v->pickKey()));
+  status=text("Dùng phiếu đã tô, chưa có dấu chấm màu. Đặt đủ bốn góc trong khung.",15,muted);add(status);
+ }
+ boolean keyCamera;
+ void pickKey(){
+  if(!busy)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"),8);
+ }
+ void captureKey(){
+  if(busy)return;
+  keyCamera=true;dashboard(new JSONObject());
+  headline.setText("Chụp phiếu đáp án");controls.setVisibility(View.GONE);
+  footer.setText("Hủy và quay lại");footer.setOnClickListener(v->exitKey());
+  status.setText("Giữ yên để tự nhận diện");start();
+ }
+ void exitKey(){stop();keyCamera=false;home();}
+ void readKey(byte[] data,int width,int height,int gen){
+  worker.execute(()->{
+   try{
+    Reader r=decode(jpeg(data,width,height));String s=r.result.substring(9);
+    if(s.matches("_+"))throw new IllegalArgumentException("Chưa thấy đáp án đã tô");
+    runOnUiThread(()->{
+     if(gen!=epoch||!keyCamera)return;
+     if(!s.equals(prior)){prior=s;busy=false;status.setText("Đang đối chiếu lần hai…");return;}
+     exitKey();edit(-1,s);
+    });
+   }catch(Exception e){runOnUiThread(()->{
+    if(gen==epoch){busy=false;prior="";status.setText(e instanceof IllegalArgumentException?e.getMessage():"Đặt đủ bốn góc phiếu trong khung");}
+   });}
+  });
+ }
+ File nameFile(int i){return new File(getFilesDir(),"name-"+i+".png");}
+ byte[] draftName;
+ byte[] nameBytes(Reader r)throws IOException{
+  Bitmap b=Bitmap.createBitmap(r.paper,Reader.NAME_Y*Reader.W+Reader.NAME_X,Reader.W,Reader.NAME_W,Reader.NAME_H,Bitmap.Config.ARGB_8888);
+  ByteArrayOutputStream out=new ByteArrayOutputStream();
+  try{if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();return out.toByteArray();}
+  finally{b.recycle();}
+ }
+ void storeName(int i,byte[] bytes)throws IOException{
+  try(FileOutputStream out=new FileOutputStream(nameFile(i))){out.write(bytes);}
+ }
+ void restoreNames(){
+  for(int i=1;i<=count();i++)if(nameFile(i).length()==0&&photo(i).exists()){
+   try{storeName(i,nameBytes(decode(java.nio.file.Files.readAllBytes(photo(i).toPath()))));}catch(Exception ignored){}
+  }
+ }
+ ImageView nameImage(int i){
+  ImageView iv=new ImageView(this);iv.setAdjustViewBounds(true);iv.setScaleType(ImageView.ScaleType.FIT_START);
+  iv.setImageBitmap(BitmapFactory.decodeFile(nameFile(i).getPath()));iv.setContentDescription("Họ tên trên phiếu "+i);return iv;
+ }
+ TextView footer;
+ ListView results;
+
+ void updateList(){
+  final int n=count();
+  results.setAdapter(new BaseAdapter(){
+   public int getCount(){return n;}
+   public Object getItem(int p){return row(n-p);}
+   public long getItemId(int p){return n-p;}
+   public View getView(int p,View recycled,ViewGroup parent){
+    int i=n-p;String r=row(i);
+    LinearLayout card=new LinearLayout(Main.this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(round(Color.WHITE));card.setPadding(dp(12),dp(8),dp(12),dp(10));
+    LinearLayout line=new LinearLayout(Main.this);line.setGravity(Gravity.CENTER_VERTICAL);card.addView(line);
+    if(nameFile(i).length()>0)line.addView(nameImage(i),new LinearLayout.LayoutParams(0,dp(60),1));
+    else line.addView(text("Bài "+i,17,pine),new LinearLayout.LayoutParams(0,-2,1));
+    TextView score=text(Grade.score(key,r.substring(9,105)),24,teal);score.setTypeface(Typeface.DEFAULT_BOLD);line.addView(score);
+    card.addView(text("#"+i+"    SBD "+r.substring(0,6)+"    •    Đề "+r.substring(6,9),14,muted));
+    if(r.length()>106)card.addView(text("⚠ "+r.substring(106),13,0xff984212));
+    return card;
+   }
+  });
+  results.setOnItemClickListener((parent,view,pos,id)->{if(!batching&&!active&&!busy)edit((int)id);});
  }
  void edit(int index){
-  edit(index,index<0?key:db.getString("r"+index,"").split("\\|",-1)[0]);
+  edit(index,index<0?key:row(index).substring(0,105));
  }
  void edit(int index,String raw){
   boolean isKey=index<0;
   String s=isKey?Grade.pad(raw,96):raw.substring(9);
-  ScrollView scroll=new ScrollView(this);
-  LinearLayout g=new LinearLayout(this);g.setOrientation(LinearLayout.VERTICAL);g.setPadding(dp(16),0,dp(16),dp(12));scroll.addView(g);
-  if(!isKey&&photo(index).exists()){
-   ImageView image=new ImageView(this);image.setAdjustViewBounds(true);
-   image.setImageBitmap(BitmapFactory.decodeFile(photo(index).getPath()));
-   g.addView(image,lp(-1,-2));
-   g.addView(text(row(index).substring(106),14,teal));
+  Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
+  LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(LinearLayout.VERTICAL);wrap.setBackgroundColor(paper);wrap.setPadding(dp(14),dp(18),dp(14),dp(12));
+  wrap.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(14),Math.max(dp(12),i.getSystemWindowInsetTop()),dp(14),Math.max(dp(12),i.getSystemWindowInsetBottom()));return i;});
+  TextView title=text(isKey?"Bảng đáp án":"Kiểm tra bài "+index,24,pine);title.setTypeface(Typeface.DEFAULT_BOLD);wrap.addView(title);
+  ScrollView scroll=new ScrollView(this);wrap.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout g=new LinearLayout(this);g.setOrientation(LinearLayout.VERTICAL);scroll.addView(g);
+  if(isKey)g.addView(text("Bỏ trống câu không dùng. Dấu ! hoặc ? là ô tô nhiều, cần chọn lại.",14,muted));
+  if(!isKey){
+   if(nameFile(index).length()>0)g.addView(nameImage(index),lp(-1,dp(78)));
+   if(photo(index).exists()){
+    TextView link=text("Xem ảnh toàn phiếu",15,teal);g.addView(link);
+    link.setOnClickListener(v->{ImageView img=new ImageView(this);img.setAdjustViewBounds(true);img.setImageBitmap(BitmapFactory.decodeFile(photo(index).getPath()));new AlertDialog.Builder(this).setView(img).setPositiveButton("Đóng",null).show();});
+   }
+   if(row(index).length()>106)g.addView(text(row(index).substring(106),14,0xff984212));
   }
   EditText id=isKey?null:field(g,"SBD · 6 số",raw.substring(0,6));
   EditText exam=isKey?null:field(g,"Mã đề · 3 số",raw.substring(6,9));
-  g.addView(text("Dùng _ cho ô trống. Dấu * là ô tô nhiều, cần kiểm tra. Bỏ qua các câu cuối không dùng.",14,muted));
-  EditText a=field(g,"I   A B C D  ·  tối đa 40 câu",s.substring(0,40).replaceFirst("_+$",""));
-  EditText b=field(g,"II   Đ/S  ·  ví dụ ĐSSĐ ____ SĐSS",Grade.part(s,40,72).replaceFirst("( *____)+$",""));
-  EditText c=field(g,"III   Tối đa 6 số  ·  ví dụ 2 42 _ 5,13",Grade.part(s,72,96).replaceFirst("( *_)+$",""));
-  TextView error=text("",14,0xffad3922);g.addView(error);
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(isKey?"Đáp án chung":"Kiểm tra bài "+index).setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create();
-  dialog.show();
-  dialog.getButton(-1).setOnClickListener(v->{
+  AnswerGrid grid=new AnswerGrid(this,s);
+  if(isKey){View tabs=grid.getChildAt(0);grid.removeView(tabs);wrap.addView(tabs,1);}
+  g.addView(grid);
+  TextView error=text("",14,0xffad3922);wrap.addView(error);
+  LinearLayout actions=new LinearLayout(this);wrap.addView(actions);
+  Button cancel=button("Hủy",v->dialog.dismiss());cancel.setBackground(round(pine));actions.addView(cancel,new LinearLayout.LayoutParams(0,-2,1));actions.addView(new View(this),lp(dp(8),1));
+  Button confirm=button(isKey?"Lưu đáp án":"Lưu bài",null);actions.addView(confirm,new LinearLayout.LayoutParams(0,-2,2));
+  dialog.setContentView(wrap);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);dialog.show();
+  confirm.setOnClickListener(v->{
    try{
-    String val=Grade.parse(a.getText().toString(),b.getText().toString(),c.getText().toString(),isKey);
+    String val=grid.value(isKey);
     if(isKey){
+     if(count()>0&&!key.equals(val)){
+      new AlertDialog.Builder(this).setTitle("Cập nhật đáp án?").setMessage("Ứng dụng sẽ tính lại điểm của "+count()+" bài đã lưu.").setNegativeButton("Quay lại",null).setPositiveButton("Tính lại",(z,k)->{if(db.edit().putString("key",val).commit()){dialog.dismiss();home();}else error.setText("Không lưu được đáp án");}).show();return;
+     }
      if(!db.edit().putString("key",val).commit())throw new IOException();
     }else{
      String no=id.getText().toString(),ma=exam.getText().toString();
@@ -118,7 +201,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
      if(!db.edit().putString("r"+index,no+ma+val+"|"+((no+ma+val).contains("*")?"Ô tô nhiều":(no+ma).contains("_")?"Thiếu SBD hoặc mã đề":"")).commit())throw new IOException();
     }
     dialog.dismiss();home();
-   }catch(Exception e){error.setText(e.getMessage()==null?"Không lưu được":e.getMessage());scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}
+   }catch(Exception e){error.setText(e.getMessage()==null?"Không lưu được":e.getMessage());}
   });
  }
  int count(){return db.getInt("n",0);}
@@ -130,31 +213,51 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
  void showResults(){
   dashboard(new JSONObject());
   headline.setText("Chấm phiếu   ·   "+count()+" bài đã lưu");
-  StringBuilder t=new StringBuilder();
-  for(int i=count();i>0;i--){
-   String r=row(i);t.append(i+". "+label(r)+"\n"+(r.length()>106?"⚠ "+r.substring(106)+"\n":"")+"\n");
+  updateList();
+  if(count()>0&&!db.getBoolean("namesReady",false)){
+   busy=true;scan.setEnabled(false);files.setEnabled(false);status.setText("Đang lấy ảnh tên từ bài đã lưu…");
+   worker.execute(()->{restoreNames();db.edit().putBoolean("namesReady",true).apply();runOnUiThread(()->{busy=false;scan.setEnabled(true);files.setEnabled(true);updateList();status.setText("Chạm từng bài để kiểm tra");});});
   }
-  if(count()>0)history.setText(t);history.setOnClickListener(v->menu());
  }
  void menu(){
   if(active||batching||busy)return;
-  new AlertDialog.Builder(this).setItems(new String[]{"Xem và sửa bài","Xuất bảng điểm CSV","Sửa đáp án và tính lại điểm","Xóa đợt này và bắt đầu lại"},(d,i)->{
+  new AlertDialog.Builder(this).setItems(new String[]{"Xem và sửa bài","Xuất Excel kèm ảnh tên","Sửa bảng đáp án","Chụp lại đáp án","Chọn ảnh đáp án","Xuất CSV không ảnh","Xóa đợt này và bắt đầu lại"},(d,i)->{
    if(i==0){
     String[] list=new String[count()];
     for(int j=0;j<list.length;j++)list[j]=(j+1)+". "+label(row(j+1));
     new AlertDialog.Builder(this).setTitle("Chọn bài").setItems(list,(z,k)->edit(k+1)).show();
    }else if(i==1){
+    requestExcel();
+   }
+   else if(i==2)edit(-1);
+   else if(i==3)captureKey();
+   else if(i==4)pickKey();
+   else if(i==5)pickCsv();
+   else new AlertDialog.Builder(this).setMessage("Xóa đáp án và toàn bộ "+count()+" bài trên điện thoại? Hãy xuất Excel trước khi xóa.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(z,k)->{clearSession();}).show();
+  }).show();
+ }
+ void requestExcel(){
     int flagged=0;
     for(int j=1;j<=count();j++)if(row(j).length()>106)flagged++;
     if(count()==0){status.setText("Chưa có bài để xuất");return;}
     if(flagged==0)pickExport();
     else new AlertDialog.Builder(this).setMessage("Còn "+flagged+" bài có cảnh báo. Hãy xem lại trước khi công bố điểm.").setPositiveButton("Xuất kèm cảnh báo",(z,k)->pickExport()).setNegativeButton("Quay lại",null).show();
    }
-   else if(i==2)edit(-1);
-   else new AlertDialog.Builder(this).setMessage("Xóa đáp án và toàn bộ "+count()+" bài trên điện thoại? Hãy xuất CSV trước khi xóa.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(z,k)->{clearSession();}).show();
-  }).show();
+ void pickExport(){startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").putExtra(Intent.EXTRA_TITLE,"bang_diem.xlsx"),10);}
+ void excel(Uri uri){
+  busy=true;scan.setEnabled(false);files.setEnabled(false);status.setText("Đang tạo bảng điểm Excel…");
+  worker.execute(()->{
+   String msg="Đã xuất Excel kèm ảnh tên";
+   try{
+    restoreNames();ArrayList<String> rows=new ArrayList<>();int missing=0;
+    for(int i=1;i<=count();i++){rows.add(row(i));if(nameFile(i).length()==0)missing++;}
+    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){Workbook.write(out,key,rows,getFilesDir());}
+    if(missing>0)msg="Đã xuất Excel • "+missing+" bài thiếu ảnh tên";
+   }catch(Exception e){msg="Không ghi được Excel. Kiểm tra nơi lưu.";}
+   String done=msg;runOnUiThread(()->{busy=false;scan.setEnabled(true);files.setEnabled(true);status.setText(done);});
+  });
  }
- void pickExport(){startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").putExtra(Intent.EXTRA_TITLE,"bang_diem.csv"),9);}
+ void pickCsv(){startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").putExtra(Intent.EXTRA_TITLE,"bang_diem.csv"),9);}
  void export(Uri uri){
   try(Writer w=new OutputStreamWriter(getContentResolver().openOutputStream(uri,"wt"),"UTF-8")){
    w.write("\ufeffSTT,SBD,Mã đề,Điểm,Phần I,Phần II,Phần III,Cảnh báo\r\n");
@@ -176,7 +279,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
    if(mode.equals("save")){
     if(draft==null||!token.equals(draft.getString("token")))throw new IllegalArgumentException("Hãy quét lại");
    }else{
-    Reader r=decode(data);draftPhoto=data;String s=r.result;
+    Reader r=decode(data);draftPhoto=data;draftName=nameBytes(r);String s=r.result;
     checkDuplicate(s.substring(0,6),0);
     JSONArray flags=new JSONArray();
     if(!s.substring(0,6).matches("[0-9]{6}"))flags.put("Kiểm tra SBD");
@@ -192,7 +295,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
     draft=new JSONObject().put("label",label(s)).put("token",s).put("flags",flags).put("review",flags.length()>0);
     if(mode.equals("scan")&&flags.length()==0&&!s.equals(token))return draft;if(mode.equals("scan")&&flags.length()>0)return draft.put("review",true);
    }
-   int n=count()+1;
+   int n=count()+1;storeName(n,draftName);
    try(FileOutputStream out=new FileOutputStream(photo(n))){out.write(draftPhoto);}
    if(!db.edit().putInt("n",n).putString("r"+n,draft.getString("token")+"|"+draft.getJSONArray("flags").join(" • ").replace("\"","")).commit())throw new IOException();
    JSONObject result=draft;draft=null;return result.put("saved",true).put("count",n);
@@ -207,13 +310,24 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
   files.setBackground(round(pine));
   controls.addView(scan,new LinearLayout.LayoutParams(0,-2,1));controls.addView(new View(this),lp(dp(8),1));controls.addView(files,new LinearLayout.LayoutParams(0,-2,1));add(controls);
   status=text("Đáp án chung  •  Kiểm tra từng bài trước khi dùng điểm",15,teal);status.setMaxLines(4);add(status);
-  FrameLayout box=new FrameLayout(this);box.setBackground(round(0xff142f30));root.addView(box,new LinearLayout.LayoutParams(-1,0,1));
+  FrameLayout box=new FrameLayout(this);box.setBackground(round(paper));root.addView(box,new LinearLayout.LayoutParams(-1,0,1));
   view=new SurfaceView(this);view.getHolder().addCallback(this);view.setVisibility(View.GONE);box.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-  ScrollView log=new ScrollView(this);log.setBackground(round(Color.WHITE));history=text("KẾT QUẢ\n\nQuét từng phiếu hoặc chọn nhiều ảnh trong thư viện. Bài có cảnh báo sẽ được đánh dấu trong Excel.",15,pine);
-  history.setPadding(dp(14),dp(12),dp(14),dp(12));log.addView(history);box.addView(log);history.setTag(log);
+  LinearLayout log=new LinearLayout(this);log.setOrientation(LinearLayout.VERTICAL);
+  history=text("",14,muted);history.setMaxLines(3);history.setTag(log);history.setVisibility(View.GONE);log.addView(history);
+  results=new ListView(this);results.setDivider(new android.graphics.drawable.ColorDrawable(paper));results.setDividerHeight(dp(9));log.addView(results,new LinearLayout.LayoutParams(-1,0,1));
+  TextView empty=text("Chưa có bài nào\n\nQuét phiếu hoặc chọn ảnh để bắt đầu.\nẢnh họ tên sẽ hiện cạnh điểm.",16,muted);empty.setGravity(Gravity.CENTER);log.addView(empty,lp(-1,-1));results.setEmptyView(empty);box.addView(log);
   save=button("Xác nhận lưu",v->submit(new byte[0],"save",pending));add(save);save.setVisibility(View.GONE);
   again=button("Quét lại",v->reset());add(again);again.setVisibility(View.GONE);
-  TextView footer=text("Xem / sửa bài   •   Xuất CSV   •   Đáp án",13,muted);footer.setGravity(Gravity.CENTER);footer.setOnClickListener(v->menu());footer.setMinHeight(dp(48));root.addView(footer);
+  footer=text("Đáp án    •    Excel    •    Tùy chọn",15,teal);footer.setGravity(Gravity.CENTER);footer.setOnClickListener(v->menu());footer.setMinHeight(dp(48));root.addView(footer);
+  if(!keyCamera){
+   footer.setText("Đáp án và tùy chọn");
+   root.removeView(footer);
+   LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
+   bar.addView(footer,new LinearLayout.LayoutParams(0,-2,1));
+   Button xlsx=button("Xuất Excel",v->{if(!busy&&!active&&!batching)requestExcel();});
+   bar.addView(xlsx,new LinearLayout.LayoutParams(0,-2,1));
+   root.addView(bar,lp(-1,-2));bar.setPadding(0,dp(8),0,0);
+  }
  }
  void reset(){paused=false;pending=prior="";samples=0;best=0;picked=null;save.setVisibility(View.GONE);again.setVisibility(View.GONE);status.setText("Đặt trọn phiếu vào khung và giữ yên");}
  void start(){
@@ -221,7 +335,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
   active=true;epoch++;reset();scan.setText("Dừng quét");((View)history.getTag()).setVisibility(View.GONE);view.setVisibility(View.VISIBLE);
   if(view.getHolder().getSurface().isValid())open();
  }
- public void onRequestPermissionsResult(int n,String[] p,int[] g){super.onRequestPermissionsResult(n,p,g);if(n==4&&g.length>0&&g[0]==0)start();else status.setText("Cần quyền camera để quét. Bạn vẫn có thể chọn ảnh.");}
+ public void onRequestPermissionsResult(int n,String[] p,int[] g){super.onRequestPermissionsResult(n,p,g);if(n==4&&g.length>0&&g[0]==0)start();else {if(keyCamera)exitKey();status.setText("Cần quyền camera để quét. Bạn vẫn có thể chọn ảnh.");}}
  void stop(){
   active=false;epoch++;busy=false;release();scan.setText("Quét tự động");view.setVisibility(View.GONE);((View)history.getTag()).setVisibility(View.VISIBLE);
   save.setVisibility(View.GONE);again.setVisibility(View.GONE);status.setText("Sẵn sàng");
@@ -250,7 +364,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
    int vw=Math.min(box.getWidth(),Math.round(box.getHeight()*ratio));
    if(vw>0)view.setLayoutParams(new FrameLayout.LayoutParams(vw,Math.round(vw/ratio),Gravity.CENTER));
    cam.setPreviewCallback(this);cam.startPreview();
-  }catch(Exception e){stop();status.setText("Không mở được camera sau. Hãy thử chọn ảnh.");}
+  }catch(Exception e){if(keyCamera)exitKey();else stop();status.setText("Không mở được camera sau. Hãy thử chọn ảnh.");}
  }
  public void onPreviewFrame(byte[] a,Camera c){
   long now=SystemClock.elapsedRealtime();
@@ -276,6 +390,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
  }
  void submit(byte[] data,String mode,String token){
   if(busy||!active)return;busy=true;int gen=epoch,width=w,height=h;
+  if(keyCamera){readKey(data,width,height,gen);return;}
   if(token.isEmpty())status.setText("Đang đọc phiếu…");
   worker.execute(()->{
    try{JSONObject o=post(mode,mode.equals("scan")?jpeg(data,width,height):data,token);
@@ -301,10 +416,9 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
  }
  void record(JSONObject o){
   headline.setText("Chấm phiếu   ·   "+o.optInt("count")+" bài đã lưu");
-  JSONArray flags=o.optJSONArray("flags");
-  prepend(o.optString("label")+(flags!=null&&flags.length()>0?"\n⚠ "+flags.optString(0):"  ✓"));
+  updateList();
  }
- void prepend(String s){String old=history.getText().toString();history.setText(s+"\n\n"+old.substring(0,Math.min(12000,old.length())));}
+ void prepend(String s){history.setVisibility(View.VISIBLE);String old=history.getText().toString();history.setText(s+"\n\n"+old.substring(0,Math.min(12000,old.length())));}
  byte[] read(Uri u)throws Exception{
   BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;
   try(InputStream in=getContentResolver().openInputStream(u)){BitmapFactory.decodeStream(in,null,opt);}
@@ -319,20 +433,21 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
  protected void onActivityResult(int n,int result,Intent data){
   super.onActivityResult(n,result,data);
   if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+   if(n==10){excel(data.getData());return;}
    if(n==9){export(data.getData());return;}
    if(n==8){
-    status.setText("Đang đọc đáp án…");busy=true;
+    status.setText("Đang đọc đáp án…");busy=true;if(!key.isEmpty()){scan.setEnabled(false);files.setEnabled(false);}
     worker.execute(()->{
      try{String s=decode(read(data.getData())).result.substring(9);
-      runOnUiThread(()->{busy=false;status.setText("Kiểm tra kỹ đáp án trước khi lưu");edit(-1,s);});
-     }catch(Exception e){runOnUiThread(()->{busy=false;status.setText(e instanceof IllegalArgumentException?e.getMessage():"Không đọc được ảnh. Thử lại hoặc nhập tay.");});}
+      runOnUiThread(()->{busy=false;if(!key.isEmpty())home();status.setText("Kiểm tra kỹ đáp án trước khi lưu");edit(-1,s);});
+     }catch(Exception e){runOnUiThread(()->{busy=false;if(!key.isEmpty())home();status.setText(e instanceof IllegalArgumentException?e.getMessage():"Không đọc được ảnh. Thử lại hoặc nhập tay.");});}
     });return;
    }
   }if(n!=7||result!=RESULT_OK||data==null)return;
   ArrayList<Uri> list=new ArrayList<>();ClipData clips=data.getClipData();
   if(clips!=null){for(int i=0;i<clips.getItemCount();i++)list.add(clips.getItemAt(i).getUri());}
   else if(data.getData()!=null)list.add(data.getData());
-  batching=true;scan.setEnabled(false);files.setEnabled(false);
+  history.setText("");history.setVisibility(View.GONE);batching=true;scan.setEnabled(false);files.setEnabled(false);
   worker.execute(()->{
    int ok=0,review=0;
    for(int j=0;j<list.size()&&!isDestroyed();j++){
@@ -346,7 +461,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
    runOnUiThread(()->{batching=false;scan.setEnabled(true);files.setEnabled(true);status.setText(done);});
   });
  }
- public void onBackPressed(){if(batching||busy)return;if(active)stop();else super.onBackPressed();}
- protected void onPause(){if(active)stop();super.onPause();}
+ public void onBackPressed(){if(keyCamera){exitKey();return;}if(batching||busy)return;if(active)stop();else super.onBackPressed();}
+ protected void onPause(){if(keyCamera&&active)exitKey();else if(active)stop();super.onPause();}
  protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }

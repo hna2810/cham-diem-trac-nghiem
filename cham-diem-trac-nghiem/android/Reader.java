@@ -3,6 +3,7 @@ import java.util.*;
 import static java.lang.Math.*;
 
 final class Reader {
+ static final int NAME_X=462,NAME_Y=302,NAME_W=290,NAME_H=88;
  static final int W=1080,H=1590;
  static final int[][] M=Layout.M;
  int[] paper=new int[W*H];
