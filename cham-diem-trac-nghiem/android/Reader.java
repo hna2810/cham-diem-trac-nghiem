@@ -134,11 +134,17 @@ final class Reader {
   }
   if(visible<16)throw new IllegalArgumentException("Khung phiếu chưa khớp. Chụp thẳng và rõ hơn.");
   if(visible<26)flags+="Kiểm tra các mốc bị khuất. ";
+  int green=0,red=0;
   for(int i=0;i<ink.length;i++){
    int p=paper[i],r=p>>16&255,g=p>>8&255,b=p&255;
+   if(i>=580*W&&i<1500*W){
+    if(g-r>45&&g-b>25)green++;
+    if(r-g>65&&r-b>70)red++;
+   }
    int chroma=max(0,max(r,max(g,b))-min(r,min(g,b))-22);
    ink[i]=(byte)min(255,max(chroma,200*max(0,bg[i]-light[i])/max(40,bg[i])));
   }
+  if(green>4200&&red>350)throw new IllegalArgumentException("Ảnh có vòng màu chấm điểm. Hãy chọn ảnh gốc.");
  }
  static final class Cell{
   int x,y,group;char value;double score;

@@ -78,7 +78,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
   root.removeAllViews();
   add(text("CHẤM PHIẾU    /    NGOẠI TUYẾN",14,teal));
   add(text("Bắt đầu chấm",28,pine));
-  add(text("Mỗi đợt dùng một đáp án chung. Điểm được quy về thang 10. Ảnh và điểm chỉ lưu trên điện thoại. Bản thử nghiệm cần đối chiếu từng bài.",16,muted));
+  add(text("Mỗi đợt dùng một đáp án chung. Điểm được quy về thang 10. Ảnh và điểm chỉ lưu trên điện thoại. Dùng ảnh gốc chưa có vòng màu chấm điểm.",16,muted));
   add(button("Nhập đáp án",v->{if(!busy)edit(-1);}));
   add(button("Đọc ảnh đáp án",v->{if(!busy)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"),8);}));
   status=text("Chụp rõ cả bốn góc và kiểm tra lại từng phần trước khi lưu.",15,muted);add(status);
@@ -115,7 +115,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
      String no=id.getText().toString(),ma=exam.getText().toString();
      if(!no.matches("[0-9_*]{6}")||!ma.matches("[0-9_*]{3}"))throw new IllegalArgumentException("Kiểm tra SBD và mã đề");
      checkDuplicate(no,index);
-     if(!db.edit().putString("r"+index,no+ma+val+"|"+((no+ma+val).contains("*")?"Ô tô nhiều":"")).commit())throw new IOException();
+     if(!db.edit().putString("r"+index,no+ma+val+"|"+((no+ma+val).contains("*")?"Ô tô nhiều":(no+ma).contains("_")?"Thiếu SBD hoặc mã đề":"")).commit())throw new IOException();
     }
     dialog.dismiss();home();
    }catch(Exception e){error.setText(e.getMessage()==null?"Không lưu được":e.getMessage());scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}
@@ -143,11 +143,18 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
     String[] list=new String[count()];
     for(int j=0;j<list.length;j++)list[j]=(j+1)+". "+label(row(j+1));
     new AlertDialog.Builder(this).setTitle("Chọn bài").setItems(list,(z,k)->edit(k+1)).show();
-   }else if(i==1)startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").putExtra(Intent.EXTRA_TITLE,"bang_diem.csv"),9);
+   }else if(i==1){
+    int flagged=0;
+    for(int j=1;j<=count();j++)if(row(j).length()>106)flagged++;
+    if(count()==0){status.setText("Chưa có bài để xuất");return;}
+    if(flagged==0)pickExport();
+    else new AlertDialog.Builder(this).setMessage("Còn "+flagged+" bài có cảnh báo. Hãy xem lại trước khi công bố điểm.").setPositiveButton("Xuất kèm cảnh báo",(z,k)->pickExport()).setNegativeButton("Quay lại",null).show();
+   }
    else if(i==2)edit(-1);
    else new AlertDialog.Builder(this).setMessage("Xóa đáp án và toàn bộ "+count()+" bài trên điện thoại? Hãy xuất CSV trước khi xóa.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(z,k)->{clearSession();}).show();
   }).show();
  }
+ void pickExport(){startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").putExtra(Intent.EXTRA_TITLE,"bang_diem.csv"),9);}
  void export(Uri uri){
   try(Writer w=new OutputStreamWriter(getContentResolver().openOutputStream(uri,"wt"),"UTF-8")){
    w.write("\ufeffSTT,SBD,Mã đề,Điểm,Phần I,Phần II,Phần III,Cảnh báo\r\n");
@@ -175,6 +182,13 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
     if(!s.substring(0,6).matches("[0-9]{6}"))flags.put("Kiểm tra SBD");
     if(!r.flags.isEmpty())flags.put(r.flags);if(!s.substring(6,9).matches("[0-9]{3}"))flags.put("Kiểm tra mã đề");
     if(s.contains("*"))flags.put("Có ô tô nhiều");
+    StringBuilder missing=new StringBuilder();
+    for(int i=0;i<72;i++)if(key.charAt(i)!='_'&&s.charAt(9+i)=='_'){
+     missing.append(i<40?"I."+(i+1):"II."+(1+(i-40)/4)+(char)('a'+(i-40)%4)).append(' ');
+    }
+    for(int i=72;i<96;i+=4)if(!key.substring(i,i+4).equals("____")&&s.substring(i+9,i+13).equals("____"))
+     missing.append("III.").append(1+(i-72)/4).append(' ');
+    if(missing.length()>0)flags.put("Chưa tô "+missing);
     draft=new JSONObject().put("label",label(s)).put("token",s).put("flags",flags).put("review",flags.length()>0);
     if(mode.equals("scan")&&flags.length()==0&&!s.equals(token))return draft;if(mode.equals("scan")&&flags.length()>0)return draft.put("review",true);
    }
@@ -295,7 +309,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
   BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;
   try(InputStream in=getContentResolver().openInputStream(u)){BitmapFactory.decodeStream(in,null,opt);}
   if(opt.outWidth<=0)throw new IOException();
-  opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>3000)opt.inSampleSize*=2;
+  opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>2400)opt.inSampleSize*=2;
   opt.inJustDecodeBounds=false;
   try(InputStream in=getContentResolver().openInputStream(u)){
    Bitmap b=BitmapFactory.decodeStream(in,null,opt);if(b==null)throw new IOException();
@@ -311,7 +325,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, Camera.Pre
     worker.execute(()->{
      try{String s=decode(read(data.getData())).result.substring(9);
       runOnUiThread(()->{busy=false;status.setText("Kiểm tra kỹ đáp án trước khi lưu");edit(-1,s);});
-     }catch(Exception e){runOnUiThread(()->{busy=false;status.setText("Không đọc được ảnh. Thử lại hoặc nhập tay.");});}
+     }catch(Exception e){runOnUiThread(()->{busy=false;status.setText(e instanceof IllegalArgumentException?e.getMessage():"Không đọc được ảnh. Thử lại hoặc nhập tay.");});}
     });return;
    }
   }if(n!=7||result!=RESULT_OK||data==null)return;

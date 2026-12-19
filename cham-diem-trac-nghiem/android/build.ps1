@@ -5,7 +5,7 @@ $env:JAVA_HOME=(Get-ChildItem "$t/zulu*-jdk*" -Directory | Select-Object -First 
 $env:Path="$env:JAVA_HOME/bin;$t/android-15;$env:Path"
 $lib="$t/android-35/android.jar"
 function Assert-Build { if($LASTEXITCODE -ne 0){ throw 'Build failed' } }
-$dir="$t/build-offline"
+$dir="$t/build-release"
 New-Item -ItemType Directory -Force "$dir/classes","$dir/dex" | Out-Null
 javac -encoding UTF-8 --release 8 -classpath $lib -d "$dir/classes" Main.java Layout.java Reader.java Grade.java
 Assert-Build
@@ -24,10 +24,29 @@ jar uf "$dir/base.apk" -C "$dir/dex" classes.dex
 Assert-Build
 zipalign -f 4 "$dir/base.apk" "$dir/aligned.apk"
 Assert-Build
-if(!(Test-Path "$t/test.jks")){keytool -genkeypair -keystore "$t/test.jks" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=OMR Android Test"}
-Assert-Build
-java -jar "$t/android-15/lib/apksigner.jar" sign --ks "$t/test.jks" --ks-pass pass:android --out "$HOME/Desktop/Cham-Phieu-Offline.apk" "$dir/aligned.apk"
-Assert-Build
-java -jar "$t/android-15/lib/apksigner.jar" verify --verbose "$HOME/Desktop/Cham-Phieu-Offline.apk"
-Assert-Build
-aapt dump badging "$HOME/Desktop/Cham-Phieu-Offline.apk" | Select-Object -First 12
+$keys="$HOME/.android-omr-release"
+New-Item -ItemType Directory -Force $keys | Out-Null
+$ks="$keys/phieu.p12"
+$secret="$keys/signing.xml"
+if(!(Test-Path $secret)){
+ if(Test-Path $ks){throw 'Missing signing password'}
+ $bytes=New-Object byte[] 32
+ $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
+ $rng.GetBytes($bytes)
+ ConvertTo-SecureString ([Convert]::ToBase64String($bytes)) -AsPlainText -Force | Export-Clixml $secret
+}
+$env:OMR_SIGN_PASS=[Net.NetworkCredential]::new('',(Import-Clixml $secret)).Password
+try {
+ if(!(Test-Path $ks)){
+  keytool -genkeypair -keystore $ks -storetype PKCS12 -storepass:env OMR_SIGN_PASS -keypass:env OMR_SIGN_PASS -alias phieu -keyalg RSA -keysize 3072 -validity 11000 -dname "CN=Cham Phieu"
+  Assert-Build
+ }
+ $apk="$HOME/Desktop/Cham-Phieu-1.0.apk"
+ java -jar "$t/android-15/lib/apksigner.jar" sign --ks $ks --ks-pass env:OMR_SIGN_PASS --out $apk "$dir/aligned.apk"
+ Assert-Build
+ java -jar "$t/android-15/lib/apksigner.jar" verify --verbose $apk
+ Assert-Build
+ aapt dump badging $apk | Select-Object -First 12
+} finally {
+ Remove-Item Env:OMR_SIGN_PASS -ErrorAction SilentlyContinue
+}
