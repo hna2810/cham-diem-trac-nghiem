@@ -21,22 +21,31 @@ function zipFiles(parts){
  return new Blob([...chunks,...entries,Uint8Array.from([80,75,5,6,0,0,0,0,...le(n,2),...le(n,2),...le(entries.reduce((s,e)=>s+e.length,0)),...le(offset),0,0])],
   {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
 }
-function workbook(key,rows){
+async function workbook(key,rows,title='',getImage=async i=>rows[i]){
  const parts={...excelParts}
  let sheet=excelHeader,pics='',links=''
  const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- rows.forEach((record,i)=>{
+ function addImage(src,n,marked){
+  const file=marked?'sheet-'+n+'.jpg':'name-'+n+'.png',id=marked?rows.length+n:n
+  parts['xl/media/'+file]=Uint8Array.from(atob(src.split(',')[1]),v=>v.charCodeAt(0))
+  let pic=excelPic.replaceAll('#ID#',id).replace('#ROW#',n)
+  if(marked)pic=pic.replace('<xdr:col>2','<xdr:col>9').replace("cx='1885950' cy='571500'","cx='1714500' cy='2524125'").replace('Tên ','Phiếu ')
+  pics+=pic
+  links+="<Relationship Id='rId"+id+"' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/image' Target='../media/"+file+"'/>"
+ }
+ for(let i=0;i<rows.length;i++){
+  const record=rows[i],image=await getImage(i)
   const n=i+1,{raw,name}=record,s=raw.slice(9)
   const vals=[n,raw.slice(0,6),'',raw.slice(6,9),grade(key,s),warnings(record,key).join(' • '),s.slice(0,40),s.slice(40,72).match(/..../g).join(' '),s.slice(72).match(/..../g).map(x=>x.replace(/^_+|_+$/g,'')||'_').join(' ')]
-  sheet+="<row r='"+(n+1)+"' ht='54' customHeight='1'>"
+  vals.push(image?.marked?'':'Thiếu ảnh',corrections(key,s).map(e=>e.text).join('   •   ')||'Không có lỗi',title)
+  sheet+="<row r='"+(n+1)+"' ht='210' customHeight='1'>"
   vals.forEach((v,c)=>{
    sheet+="<c r='"+String.fromCharCode(65+c)+(n+1)+"' s='0' "+(c===0||c===4?"><v>"+v+"</v>":"t='inlineStr'><is><t>"+escape(v)+"</t></is>")+"</c>"
   })
   sheet+='</row>'
-  parts['xl/media/name-'+n+'.png']=Uint8Array.from(atob(name.split(',')[1]),v=>v.charCodeAt(0))
-  pics+=excelPic.replaceAll('#ID#',n)
-  links+="<Relationship Id='rId"+n+"' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/image' Target='../media/name-"+n+".png'/>"
- })
+  if(name)addImage(name,n,false)
+  if(image?.marked)addImage(image.marked,n,true)
+ }
  parts['xl/worksheets/sheet1.xml']=sheet+excelTail
  parts['xl/drawings/drawing1.xml']=excelDrawing+pics+'</xdr:wsDr>'
  parts['xl/drawings/_rels/drawing1.xml.rels']="<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"+links+"</Relationships>"

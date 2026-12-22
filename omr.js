@@ -183,7 +183,7 @@ function readSheet(rgba,w,h){
    if(best>=low-3&&(best<sure||next>=max(low-3,.35*best)))flags.add(g<6?'SBD':g<9?'Mã đề':g<49?'I.'+(g-8):g<81?'II.'+(1+floor((g-49)/4)):'III.'+(1+floor((g-81)/4)))
   }
  }
- return {raw:out.join(''),flags:[...flags],paper}
+ return {raw:out.join(''),flags:[...flags],paper,positions:cells.filter(c=>c.group>=9).map(c=>[c.x,c.y,c.group,c.value.charCodeAt(0)])}
 }
 function grade(key,s){
  let total=0,mx=0

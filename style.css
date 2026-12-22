@@ -28,3 +28,10 @@ label{font-size:14px;color:var(--muted)}label input{display:block;margin-top:4px
 dialog{border:0;padding:24px;color:#143a38;border-radius:20px;max-width:85vw}dialog::backdrop{background:#0a242698}progress{display:block;accent-color:var(--mint);margin-top:15px}
 .empty{text-align:center;padding:24px 10px}.muted{color:var(--muted)}.note{font-size:13px;margin:12px 1px}.count{color:var(--mint);font-size:14px}
 @media(max-width:365px){body{padding-left:12px;padding-right:12px}.actions button{font-size:14px}.tabs button{font-size:13px}.hero{padding:17px}}
+
+.picker{margin-bottom:16px}.picker select{flex:1;min-width:0;border:1px solid #c9ded8;color:#0e4841;background:white;border-radius:13px;font:inherit;font-weight:600;padding:12px 8px;height:48px;text-overflow:ellipsis}
+.picker button{flex-shrink:0}.link svg{margin-right:5px}button:disabled{opacity:.45}
+.card .errors,.mistakes summary{color:#a33725}.mistakes div{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-top:12px}
+.mistakes span{background:#fff1eb;border-radius:8px;padding:8px;color:#922c1e;font-size:14px}
+#picture{overflow:auto;max-height:68vh;border-radius:14px;background:white;margin:8px 0}#picture img{display:block;cursor:zoom-in}#picture .zoom{width:1080px;cursor:zoom-out}
+#main>label{display:block;margin-top:12px}
