@@ -31,7 +31,7 @@ with sync_playwright() as p:
     raw = page.evaluate("""async () => {
       const name=document.createElement('canvas').toDataURL()
       const r={raw:'012345009'+key,flags:[],name}
-      return Array.from(new Uint8Array(await workbook(key,[r]).arrayBuffer()))
+      return Array.from(new Uint8Array(await (await workbook(key,[r])).arrayBuffer()))
     }""")
     sheet = load_workbook(BytesIO(bytes(raw))).active
     assert sheet['B2'].value == '012345' and sheet['E2'].value == 10

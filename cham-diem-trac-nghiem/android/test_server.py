@@ -27,6 +27,10 @@ with tempfile.TemporaryDirectory() as td:
    print('preview',list(a),a.get('error'))
    assert not ex.rows
    b=post('scan',data,a['token'])
+   for _ in range(12):
+    if b.get('saved') or b.get('review'): break
+    m.time.sleep(.45)
+    b=post('scan',data,b['token'])
    if b.get('review'):b=post('save',prior=b['token'])
    assert post('batch',data).get('duplicate')
   else:b=post('batch',data)
@@ -52,6 +56,11 @@ with tempfile.TemporaryDirectory() as td:
  b=post('scan',raw,a['token'])
  assert not b['saved']
  c=post('scan',raw,b['token'])
+ assert not c['saved']
+ for _ in range(12):
+  if c.get('saved'): break
+  m.time.sleep(.45)
+  c=post('scan',raw,c['token'])
  assert c['saved'] and c['count']==len(files)+1
  m.omr.read_image=real
  srv.shutdown()

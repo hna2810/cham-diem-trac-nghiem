@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from openpyxl import Workbook, load_workbook
+from openpyxl.drawing.image import Image as ExcelImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -362,7 +363,9 @@ def annotate(r, key, g, info):
             if not a:
                 continue
             s = r['p3'][i]
-            okq = s == a
+            okq = s.strip() == a.strip()
+            if okq:
+                a = s  # Respect equivalent numeric answers shifted within the four columns.
             for c in range(4):
                 for k, (x, y, sc) in cells['p3'].items():
                     if k[0] != i or k[1] != c:
@@ -423,10 +426,14 @@ def _tag(d, center, text, col):
 
 
 # ================================================================ chấm 1 ảnh
-def process(path_or_img, name, keys, src, cfg, names, out_dir):
+def process(path_or_img, name, keys, src, cfg, names, out_dir, selected=None):
     r = omr.read_image(path_or_img)
     made = r['made']
-    mk, note = pick_key(made, keys)
+    if selected and selected not in keys:
+        raise ValueError('Đề đã chọn không còn trong danh sách')
+    if selected and selected != 'chung' and made != selected:
+        raise ValueError(f'Mã trên phiếu {made} khác mã đã chọn {selected}. Kiểm tra hoặc đổi đề.')
+    mk, note = (selected, None) if selected else pick_key(made, keys)
     key = keys.get(mk) if mk else None
     g = grade(r, key, cfg) if key else None
     if g:
@@ -468,6 +475,21 @@ def _head(ws, row, titles, widths=None):
     ws.freeze_panes = f'A{row + 1}'
 
 
+def mistakes(g):
+    if not g:
+        return []
+    errors = []
+    for part, number, got, want, _, _ in g['detail']:
+        pairs = zip(got, want) if part == 'II' else [(got, want)]
+        for j, (s, a) in enumerate(pairs):
+            if a == '_' or s == a:
+                continue
+            label = part + '.' + number + ('abcd'[j] if part == 'II' else '')
+            text = 'Bỏ trống' if not s or s == '_' else 'Tô nhiều' if '*' in s else s
+            errors.append(f'{label} · {text} → {a}')
+    return errors
+
+
 def write_excel(results, keys, src, path):
     wb = Workbook()
     ws = wb.active
@@ -475,24 +497,33 @@ def write_excel(results, keys, src, path):
     ws['A1'] = f'BẢNG ĐIỂM — chấm lúc {datetime.now():%H:%M %d/%m/%Y} — {len(results)} bài'
     ws['A1'].font = Font(bold=True, size=14)
     _head(ws, 3, ['STT', 'SBD', 'Họ tên', 'Mã đề', 'P.I', 'P.II', 'P.III', 'Điểm thô', 'Tối đa',
-                  'ĐIỂM (thang 10)', 'Cần xem lại', 'Ảnh đã chấm', 'File gốc'],
-          [5, 9, 24, 8, 7, 7, 7, 9, 8, 11, 60, 16, 24])
+                  'ĐIỂM (thang 10)', 'Cần xem lại', 'Mở ảnh', 'File gốc', 'Ảnh đã chấm', 'Lỗi sai · Bài làm → Đáp án'],
+          [5, 9, 24, 8, 7, 7, 7, 9, 8, 11, 60, 16, 24, 30, 65])
     ws.row_dimensions[3].height = 32
     for i, it in enumerate(results, 1):
         g = it.get('g')
         row = [i, it.get('sbd', ''), it.get('name', ''), it.get('made', ''),
                g and g['p1'], g and g['p2'], g and g['p3'], g and g['raw'], g and g['max'],
                g and g['diem'], '; '.join(it.get('flags', []) + ([it['error']] if it.get('error') else [])),
-               'Mở ảnh' if it.get('out') else '', it['file']]
+               'Mở ảnh' if it.get('out') else '', it['file'], '', ('   •   '.join(mistakes(g)) or 'Không có lỗi') if g else 'Chưa chấm']
         ws.append(row)
         rr = ws.max_row
         for c in ws[rr]:
             c.border = BOX
-            c.alignment = Alignment(vertical='center', wrap_text=c.column == 11)
+            c.alignment = Alignment(vertical='center', wrap_text=c.column in (11, 15))
         ws.cell(rr, 10).font = Font(bold=True, size=12, color='B42318')
         for col in (5, 6, 7, 8, 9, 10):
             ws.cell(rr, col).number_format = '0.##'
         if it.get('out'):
+            image_path = Path(it['out'])
+            if image_path.is_file():
+                image = ExcelImage(str(image_path))
+                factor = min(180 / image.width, 265 / image.height)
+                image.width, image.height = round(image.width * factor), round(image.height * factor)
+                ws.add_image(image, f'N{rr}')
+                ws.row_dimensions[rr].height = 210
+            else:
+                ws.cell(rr, 14, 'Thiếu ảnh')
             c = ws.cell(rr, 12)
             c.hyperlink = str(Path('anh_da_cham') / Path(it['out']).name)
             c.font = Font(color='1D4ED8', underline='single')

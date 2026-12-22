@@ -12,7 +12,7 @@ import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import numpy as np
 
@@ -56,13 +56,16 @@ def keys_summary():
     return out
 
 
-def write_session_excel():
-    path = ROOT / 'ket_qua' / 'bang_diem_dien_thoai.xlsx'
+def write_session_excel(selected=None):
+    path = ROOT / 'ket_qua' / ('bang_diem_de_da_chon.xlsx' if selected else 'bang_diem_dien_thoai.xlsx')
     path.parent.mkdir(exist_ok=True)
     try:
-        cham.write_excel(STATE['results'], STATE['keys'], STATE['src'], path)
+        rows = [r for r in STATE['results'] if not selected or r['key'] == selected]
+        keys = {k: v for k, v in STATE['keys'].items() if not selected or k == selected}
+        cham.write_excel(rows, keys, STATE['src'], path)
     except PermissionError:
-        pass
+        if selected:
+            raise
     return path
 
 
@@ -115,8 +118,12 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, p.read_bytes(), 'image/jpeg')
         if u.path == '/excel':
             with LOCK:
-                p = write_session_excel()
-            return self._send(200, p.read_bytes(),
+                try:
+                    p = write_session_excel(parse_qs(u.query).get('exam', [None])[0])
+                    content = p.read_bytes()
+                except PermissionError:
+                    return self._send(409, 'Đóng tệp Excel đang mở rồi thử lại.')
+            return self._send(200, content,
                               'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                               {'Content-Disposition': "attachment; filename*=UTF-8''" + quote('bảng điểm.xlsx')})
         self._send(404, 'not found')
@@ -155,7 +162,8 @@ class H(BaseHTTPRequestHandler):
                     try:
                         it = cham.process(omr.imread_bytes(data), raw.name, STATE['keys'], STATE['src'],
                                           cham.load_cfg(ROOT), cham.load_names(ROOT),
-                                          ROOT / 'ket_qua' / 'anh_da_cham')
+                                          ROOT / 'ket_qua' / 'anh_da_cham',
+                                          parse_qs(u.query).get('exam', [None])[0])
                     except ValueError as e:
                         return self._json({'ok': False, 'error': str(e)})
                     it['file'] = f'dien_thoai/{raw.name}'
@@ -174,7 +182,7 @@ def brief(it):
             'diem': cham.fmt(g['diem']) if g else None,
             'parts': g and [cham.fmt(g['p1']), cham.fmt(g['p1max']), cham.fmt(g['p2']), cham.fmt(g['p2max']),
                             cham.fmt(g['p3']), cham.fmt(g['p3max'])],
-            'flags': it.get('flags', []),
+            'flags': it.get('flags', []), 'errors': cham.mistakes(g), 'key': it.get('key'),
             'img': '/img/' + quote(Path(it['out']).name) if it.get('out') else None}
 
 

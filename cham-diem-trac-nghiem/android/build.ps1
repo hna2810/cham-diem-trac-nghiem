@@ -5,9 +5,9 @@ $env:JAVA_HOME=(Get-ChildItem "$t/zulu*-jdk*" -Directory | Select-Object -First 
 $env:Path="$env:JAVA_HOME/bin;$t/android-15;$env:Path"
 $lib="$t/android-35/android.jar"
 function Assert-Build { if($LASTEXITCODE -ne 0){ throw 'Build failed' } }
-$dir="$t/build-release"
+$dir="$t/build-1.2"
 New-Item -ItemType Directory -Force "$dir/classes","$dir/dex" | Out-Null
-javac -encoding UTF-8 --release 8 -classpath $lib -d "$dir/classes" Main.java Layout.java Reader.java Grade.java Workbook.java AnswerGrid.java
+javac -encoding UTF-8 --release 8 -classpath $lib -d "$dir/classes" Main.java Layout.java Reader.java Grade.java Workbook.java AnswerGrid.java ExamLibrary.java StableScan.java Marked.java Album.java
 Assert-Build
 jar cf "$dir/app.jar" -C "$dir/classes" .
 Assert-Build
@@ -41,7 +41,7 @@ try {
   keytool -genkeypair -keystore $ks -storetype PKCS12 -storepass:env OMR_SIGN_PASS -keypass:env OMR_SIGN_PASS -alias phieu -keyalg RSA -keysize 3072 -validity 11000 -dname "CN=Cham Phieu"
   Assert-Build
  }
- $apk="$HOME/Desktop/Cham-Phieu-1.1.apk"
+ $apk="$HOME/Desktop/Cham-Phieu-1.2.apk"
  java -jar "$t/android-15/lib/apksigner.jar" sign --ks $ks --ks-pass env:OMR_SIGN_PASS --out $apk "$dir/aligned.apk"
  Assert-Build
  java -jar "$t/android-15/lib/apksigner.jar" verify --verbose $apk

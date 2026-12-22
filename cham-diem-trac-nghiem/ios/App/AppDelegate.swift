@@ -31,7 +31,9 @@ final class SheetController: UIViewController, WKNavigationDelegate, WKUIDelegat
           let reader=new FileReader()
           reader.onload=()=>window.webkit.messageHandlers.exportBook.postMessage(reader.result.split(',')[1])
           reader.onerror=()=>alert('Không đọc được bảng điểm')
-          reader.readAsDataURL(workbook(key, rows))
+          busy('Đang nhúng ảnh phiếu vào Excel…')
+          try { reader.readAsDataURL(await workbook(key, rows, currentExam().title, getPhoto)) }
+          finally { progress.close() }
         }
         """
         config.userContentController.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentEnd, forMainFrameOnly: true))

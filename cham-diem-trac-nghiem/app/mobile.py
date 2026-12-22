@@ -44,7 +44,7 @@ class Exam:
         flags = list(r['flags'])
         if not sbd.isdigit(): flags.append('Kiểm tra số báo danh')
         if not code.isdigit() and key_id != 'chung': flags.append('Kiểm tra mã đề')
-        identity = sbd if sbd.isdigit() else hashlib.sha256(data).hexdigest()
+        identity = (key_id, sbd if sbd.isdigit() else hashlib.sha256(data).hexdigest())
         if identity in self.seen:
             return {'duplicate':True,'error':f'SBD {sbd} đã lưu trong phiên này'}
         signature = (sbd,code,r['p1'],r['p2'],r['p3'])
@@ -59,17 +59,20 @@ class Exam:
         previous = self.pending.pop(prior,None)
         quality = (not flags, -len(flags), cv2.Laplacian(cv2.cvtColor(r['warped'],cv2.COLOR_BGR2GRAY),cv2.CV_32F).var())
         candidate = (now, signature, quality, row, r, data, identity, result)
-        same = previous and previous[1] == signature
+        same = previous and previous[1] == signature and now - previous[0] <= 2.3
+        start, count = (previous[8], previous[9] + 1) if same else (now, 1)
         if same and previous[2] > quality:
-            candidate = previous
+            candidate = (now,) + previous[1:8]
         if len(self.pending) >= 6: self.pending.pop(next(iter(self.pending)))
-        self.pending[token] = candidate
-        if mode == 'batch' or (same and not flags and not previous[3]['flags']):
+        self.pending[token] = candidate + (start, count)
+        ready = count >= 3 and now - start >= 4
+        if mode == 'batch' or (ready and not candidate[3]['flags']):
             return self.save(token)
-        return dict(candidate[-1],token=token,review=bool(candidate[3]['flags']))
+        return dict(candidate[7],token=token,review=bool(ready and candidate[3]['flags']),
+                    remaining=max(0, 4 - (now - start)))
 
     def save(self, token):
-        _,_,_,row,r,data,identity,result = self.pending[token]
+        _,_,_,row,r,data,identity,result,_,_ = self.pending[token]
         if identity in self.seen: return {'duplicate':True,'error':'Phiếu đã được lưu'}
         raw, marked = self.folder/'anh_goc', self.folder/'anh_da_cham'
         for d in (raw,marked): d.mkdir(parents=True,exist_ok=True)

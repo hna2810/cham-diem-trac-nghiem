@@ -29,6 +29,28 @@ final class Grade {
   }
   return b.toString().trim();
  }
+ static String numeric(String s,int i){return s.substring(i,i+4).replaceAll("^_+|_+$","");}
+ static String show(String v,int i){return i>=40&&i<72&&v.equals("D")?"Đ":v;}
+ static ArrayList<String> errors(String k,String s){
+  ArrayList<String> out=new ArrayList<>();
+  for(int i=0;i<96;i+=i<72?1:4){
+   String want=i<72?k.substring(i,i+1).replace("_",""):numeric(k,i);
+   String got=i<72?s.substring(i,i+1).replace("_",""):numeric(s,i);
+   if(want.isEmpty()||want.equals(got))continue;
+   String name=i<40?"I."+(i+1):i<72?"II."+(1+(i-40)/4)+(char)('a'+(i-40)%4):"III."+(1+(i-72)/4);
+   String reason=got.isEmpty()?"Bỏ trống":got.contains("*")?"Tô nhiều":show(got,i);
+   out.add(name+" · "+reason+" → "+show(want,i));
+  }
+  return out;
+ }
+ static String errorText(String k,String s){
+  List<String> list=errors(k,s);
+  return list.isEmpty()?"Không có lỗi":String.join("   •   ",list);
+ }
+ static void requireCode(String code,String raw){
+  if(!code.isEmpty()&&!code.equals(raw.substring(6,9)))
+   throw new IllegalArgumentException("Mã trên phiếu "+raw.substring(6,9)+" khác mã đã chọn "+code+". Kiểm tra hoặc đổi đề.");
+ }
  static int[] ladder={0,10,25,50,100};
  static String score(String k,String s){
   int total=0,max=0;
@@ -45,7 +67,7 @@ final class Grade {
   for(int i=72;i<96;i+=4){
    String v=k.substring(i,i+4).replace("_","");
    if(!v.isEmpty()){
-    max+=50;if(v.equals(s.substring(i,i+4).replaceAll("^_+|_+$","")))total+=50;
+    max+=50;if(v.equals(numeric(s,i)))total+=50;
    }
   }
   if(max==0)throw new IllegalArgumentException("Chưa có đáp án");

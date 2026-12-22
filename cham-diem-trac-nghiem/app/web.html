@@ -74,6 +74,9 @@
 
   <div class="card">
     <div class="row">
+      <select id="exam" aria-label="Chọn đề để chấm" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;background:white"></select>
+    </div>
+    <div class="row">
       <label class="btn main" for="fBai">📷 Chụp / chọn bài thi</label>
     </div>
     <input id="fBai" type="file" accept="image/*" multiple>
@@ -99,7 +102,7 @@
   <div class="card">
     <div class="row" style="justify-content:space-between;align-items:center">
       <h2 style="margin:0">Đã chấm (<span id="cnt">0</span>)</h2>
-      <a class="btn sub" style="flex:0 0 auto;padding:10px 14px;text-decoration:none" href="/excel">⬇ Excel</a>
+      <a class="btn sub" style="flex:0 0 auto;padding:10px 14px;text-decoration:none" id="export" href="/excel">⬇ Excel</a>
     </div>
     <div id="list"></div>
   </div>
@@ -110,7 +113,21 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+const records = [];
+function filterExam() {
+  const selected = $('exam').value;
+  $('export').href = '/excel?exam=' + encodeURIComponent(selected);
+  $('list').replaceChildren();
+  $('cnt').textContent = '0';
+  records.filter(r => !selected || r.key === selected).forEach(r => addResult(r,false));
+}
+$('exam').onchange = filterExam;
 function renderKeys(keys, log) {
+  const previous = $('exam').value;
+  $('exam').replaceChildren(new Option('Tự chọn theo mã trên phiếu', ''));
+  for (const k of keys) $('exam').add(new Option('Đề ' + k.made, k.made));
+  if (keys.some(k => k.made === previous)) $('exam').value = previous;
+  filterExam();
   $('keyList').innerHTML = keys.length ? keys.map(k =>
     `<div class="k"><span><b>Mã ${esc(k.made)}</b> · ${esc(k.src)}</span><span class="muted">${k.p1} + ${k.p2} + ${k.p3} câu</span></div>`
   ).join('') : '<div class="err">Chưa có đáp án — chụp phiếu đáp án hoặc nhập tay.</div>';
@@ -130,13 +147,15 @@ function card(r) {
         <div class="score">${r.diem ?? '—'}</div>
         <div class="meta">SBD ${esc(r.sbd)} · Mã đề ${esc(r.made)}${r.name ? ' · ' + esc(r.name) : ''}</div>
         ${p ? `<div class="parts">P.I ${p[0]}/${p[1]} · P.II ${p[2]}/${p[3]} · P.III ${p[4]}/${p[5]}</div>` : ''}
+        ${r.errors?.length ? `<details><summary>${r.errors.length} lỗi · Bài làm → đáp án</summary>${r.errors.map(esc).join('<br>')}</details>` : ''}
         ${r.flags.length ? `<span class="flag">⚠ Cần xem lại</span><div class="muted" style="margin-top:4px">${r.flags.map(esc).join('<br>')}</div>` : ''}
       </div></div>`;
   d.querySelector('img').onclick = () => { $('vImg').src = r.img; $('viewer').classList.add('on'); };
   return d;
 }
 
-function addResult(r) {
+function addResult(r, save=true) {
+  if (!r.error && save) records.push(r);
   $('list').prepend(card(r));
   $('cnt').textContent = $('list').querySelectorAll('.res').length;
 }
@@ -162,13 +181,16 @@ function busy(on, txt) { $('busy').classList.toggle('on', on); if (txt) $('busyT
 
 $('fBai').onchange = async e => {
   const files = [...e.target.files]; e.target.value = '';
+  const exam=$('exam').value;
+  $('exam').disabled=true;
   for (let i = 0; i < files.length; i++) {
     busy(true, `Đang chấm ${i + 1}/${files.length}…`);
     try {
-      const j = await post('/api/cham', await shrink(files[i]));
+      const j = await post('/api/cham?exam='+encodeURIComponent(exam), await shrink(files[i]));
       addResult(j.ok ? j.result : { error: j.error, name: files[i].name + ':' });
     } catch (err) { addResult({ error: 'Mất kết nối tới máy tính', name: files[i].name + ':' }); }
   }
+  $('exam').disabled=false;
   busy(false);
 };
 
@@ -189,7 +211,7 @@ $('reload').onclick = async () => {
 
 fetch('/api/state').then(r => r.json()).then(j => {
   renderKeys(j.keys, j.log);
-  j.results.forEach(addResult);
+  j.results.forEach(r => addResult(r));
 });
 </script>
 </body>
